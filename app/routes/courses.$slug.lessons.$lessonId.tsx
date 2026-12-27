@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import type { Route } from "./+types/courses.$slug.lessons.$lessonId";
 import { getCurrentUserId } from "~/lib/session";
 import { getAccess, requireContentAccess } from "~/lib/access.server";
+import { notifyDiscussionReply } from "~/lib/prototype-knock.server";
 import { renderComment } from "~/lib/comment-markdown.server";
 import {
   CommentThread,
@@ -900,12 +901,20 @@ export async function action({ params, request }: Route.ActionArgs) {
         if (!parsed.success) {
           return { ok: false, error: "Enter a comment before posting." };
         }
-        createComment(
+        const created = createComment(
           currentUserId,
           lessonId,
           parsed.data.parentId ?? null,
           parsed.data.body
         );
+        // PROTOTYPE: inline and unguarded on purpose.
+        await notifyDiscussionReply({
+          id: created.id,
+          parentId: created.parentId,
+          userId: created.userId,
+          url: `/courses/${slug}/lessons/${lessonId}`,
+          lessonTitle: getLessonById(lessonId)?.title ?? "a lesson",
+        });
         return { ok: true };
       }
 
