@@ -11,6 +11,7 @@ import type {
 /** Records what it was asked to do, or fails every call when given an error. */
 export function createFakeNotifier(failure?: Error) {
   const sent: Notification[] = [];
+  const archivedCommentIds: number[] = [];
   const profiles = new Map<number, NotificationProfile>();
   const preferences = new Map<number, Partial<NotificationPreferences>>();
 
@@ -18,6 +19,10 @@ export function createFakeNotifier(failure?: Error) {
     async send(notification) {
       if (failure) throw failure;
       sent.push(notification);
+    },
+    async archiveForComment(commentId) {
+      if (failure) throw failure;
+      archivedCommentIds.push(commentId);
     },
     async saveProfile(profile) {
       if (failure) throw failure;
@@ -39,5 +44,5 @@ export function createFakeNotifier(failure?: Error) {
     },
   };
 
-  return { ...notifier, sent, profiles, preferences };
+  return { ...notifier, sent, archivedCommentIds, profiles, preferences };
 }

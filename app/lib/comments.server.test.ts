@@ -46,6 +46,15 @@ function post(userId: number, body: string, parentId: number | null = null) {
   return createComment(db, userId, lessonId, parentId, body, NOW, notifier);
 }
 
+function remove(
+  commentId: number,
+  userId: number,
+  isStaff: boolean,
+  now: Date
+) {
+  return deleteComment(db, commentId, userId, isStaff, now, notifier);
+}
+
 describe("creating a comment", () => {
   it("saves the trimmed body at the given time", async () => {
     const comment = await createComment(
@@ -129,6 +138,16 @@ describe("editing a comment", () => {
     });
   });
 
+  it("sends and removes no Notifications", async () => {
+    const comment = await post(base.user.id, "Why?");
+    const sentBefore = [...notifier.sent];
+
+    updateComment(db, comment.id, base.user.id, "How?", LATER);
+
+    expect(notifier.sent).toEqual(sentBefore);
+    expect(notifier.archivedCommentIds).toEqual([]);
+  });
+
   it("rejects anyone but the author", async () => {
     const comment = await post(base.user.id, "Why?");
 
@@ -147,7 +166,7 @@ describe("editing a comment", () => {
       "Comment not found"
     );
 
-    deleteComment(db, comment.id, base.user.id, false, LATER);
+    await remove(comment.id, base.user.id, false, LATER);
     expect(() =>
       updateComment(db, comment.id, base.user.id, "How?", LATER)
     ).toThrow("Comment has been deleted");
@@ -158,36 +177,136 @@ describe("deleting a comment", () => {
   it("lets its author delete it, keeping the first deletion time", async () => {
     const comment = await post(base.user.id, "Why?");
 
-    deleteComment(db, comment.id, base.user.id, false, NOW);
-    const again = deleteComment(db, comment.id, base.user.id, false, LATER);
+    await remove(comment.id, base.user.id, false, NOW);
+    const again = await remove(comment.id, base.user.id, false, LATER);
 
-    expect(again?.deletedAt).toBe(NOW.toISOString());
+    expect(again.deletedAt).toBe(NOW.toISOString());
   });
 
   it("lets staff delete someone else's, and nobody else", async () => {
     const comment = await post(base.user.id, "Why?");
 
-    expect(() =>
-      deleteComment(db, comment.id, base.instructor.id, false, NOW)
-    ).toThrow("You can only delete your own comments");
+    await expect(
+      remove(comment.id, base.instructor.id, false, NOW)
+    ).rejects.toThrow("You can only delete your own comments");
     expect(
-      deleteComment(db, comment.id, base.instructor.id, true, NOW)?.deletedAt
+      (await remove(comment.id, base.instructor.id, true, NOW)).deletedAt
     ).toBe(NOW.toISOString());
   });
 
-  it("rejects a comment that doesn't exist", () => {
-    expect(() => deleteComment(db, 9999, base.user.id, true, NOW)).toThrow(
+  it("rejects a comment that doesn't exist", async () => {
+    await expect(remove(9999, base.user.id, true, NOW)).rejects.toThrow(
       "Comment not found"
     );
+  });
+
+  it("removes only its own Notification, leaving those of its replies", async () => {
+    const question = await post(base.user.id, "Why?");
+    await post(base.instructor.id, "Because.", question.id);
+
+    await remove(question.id, base.user.id, false, LATER);
+
+    expect(notifier.archivedCommentIds).toEqual([question.id]);
+  });
+
+  it("removes a Discussion Reply's Notification, whoever deletes it", async () => {
+    const question = await post(base.user.id, "Why?");
+    const reply = await post(base.instructor.id, "Because.", question.id);
+
+    await remove(reply.id, base.user.id, true, LATER);
+
+    expect(notifier.archivedCommentIds).toEqual([reply.id]);
+  });
+
+  it("removes nothing when the deletion is rejected or was already done", async () => {
+    const comment = await post(base.user.id, "Why?");
+    await expect(
+      remove(comment.id, base.instructor.id, false, NOW)
+    ).rejects.toThrow();
+    expect(notifier.archivedCommentIds).toEqual([]);
+
+    await remove(comment.id, base.user.id, false, NOW);
+    await remove(comment.id, base.user.id, false, LATER);
+    expect(notifier.archivedCommentIds).toEqual([comment.id]);
+  });
+
+  it("still deletes the comment and logs when the removal fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const comment = await post(base.user.id, "Why?");
+    notifier = createFakeNotifier(new Error("vendor is down"));
+
+    await remove(comment.id, base.user.id, false, LATER);
+
+    expect(getCommentById(db, comment.id)?.deletedAt).toBe(LATER.toISOString());
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining("vendor is down")
+    );
+    logged.mockRestore();
+  });
+});
+
+describe("Discussion Question Notifications", () => {
+  it("tells the course's Instructor who asked, where and what", async () => {
+    const question = await post(base.user.id, "Why does **this** narrow?");
+
+    expect(notifier.sent).toEqual([
+      {
+        kind: "discussion-question",
+        recipientIds: [base.instructor.id],
+        sender: { id: base.user.id, name: "Test User", avatarUrl: null },
+        idempotencyKey: `discussion-question:${question.id}`,
+        url: `/courses/test-course/lessons/${lessonId}#comment-${question.id}`,
+        data: {
+          commentId: question.id,
+          lessonTitle: "Narrowing types",
+          snippet: "Why does this narrow?",
+        },
+      },
+    ]);
+  });
+
+  it("includes one asked by a Platform Admin", async () => {
+    const platformAdmin = db
+      .insert(schema.users)
+      .values({
+        name: "Pat Admin",
+        email: "pat@example.com",
+        role: schema.UserRole.Admin,
+      })
+      .returning()
+      .get();
+
+    await post(platformAdmin.id, "Is this lesson current?");
+
+    expect(notifier.sent).toMatchObject([
+      {
+        kind: "discussion-question",
+        recipientIds: [base.instructor.id],
+        sender: { name: "Pat Admin" },
+      },
+    ]);
+  });
+
+  it("sends nothing for the Instructor's own top-level comment", async () => {
+    await post(base.instructor.id, "Start here.");
+
+    expect(notifier.sent).toEqual([]);
   });
 });
 
 describe("Discussion Reply Notifications", () => {
+  // Leaves out the one the Discussion Question itself sends.
+  function repliesSent() {
+    return notifier.sent.flatMap((sent) =>
+      sent.kind === "discussion-reply" ? [sent] : []
+    );
+  }
+
   it("tells the Discussion Question's author who replied, where and what", async () => {
     const question = await post(base.user.id, "Why?");
     const reply = await post(base.instructor.id, "Because.", question.id);
 
-    expect(notifier.sent).toEqual([
+    expect(repliesSent()).toEqual([
       {
         kind: "discussion-reply",
         recipientIds: [base.user.id],
@@ -207,17 +326,11 @@ describe("Discussion Reply Notifications", () => {
     ]);
   });
 
-  it("sends nothing for a Discussion Question", async () => {
-    await post(base.user.id, "Why?");
-
-    expect(notifier.sent).toEqual([]);
-  });
-
   it("sends nothing when you reply to your own Discussion Question", async () => {
     const question = await post(base.user.id, "Why?");
     await post(base.user.id, "Worked it out.", question.id);
 
-    expect(notifier.sent).toEqual([]);
+    expect(repliesSent()).toEqual([]);
   });
 
   it("doesn't tell others who replied to the same Discussion Question", async () => {
@@ -234,7 +347,7 @@ describe("Discussion Reply Notifications", () => {
       .get();
     await post(other.id, "Also this.", question.id);
 
-    expect(notifier.sent.map((sent) => sent.recipientIds)).toEqual([
+    expect(repliesSent().map((sent) => sent.recipientIds)).toEqual([
       [base.user.id],
       [base.user.id],
     ]);
@@ -251,7 +364,7 @@ describe("Discussion Reply Notifications", () => {
     const question = await post(base.user.id, "Why?");
     await expect(post(base.instructor.id, " ", question.id)).rejects.toThrow();
 
-    expect(notifier.sent).toEqual([]);
+    expect(repliesSent()).toEqual([]);
   });
 
   it("keeps the reply and logs when sending fails", async () => {
@@ -272,7 +385,7 @@ describe("Discussion Reply Notifications", () => {
     const question = await post(base.user.id, "Why?");
     const snippetOf = async (body: string) => {
       await post(base.instructor.id, body, question.id);
-      return notifier.sent.at(-1)?.data.snippet;
+      return repliesSent().at(-1)?.data.snippet;
     };
 
     expect(

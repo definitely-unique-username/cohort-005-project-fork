@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createTestDb, seedBaseData } from "~/test/setup";
+import { createFakeNotifier } from "~/test/fake-notifier";
 import * as schema from "~/db/schema";
 import { LessonProgressStatus, RefundStatus, UserRole } from "~/db/schema";
 import {
@@ -29,10 +30,12 @@ let db: TestDb;
 let base: ReturnType<typeof seedBaseData>;
 let platformAdmin: typeof schema.users.$inferSelect;
 let lessonIds: number[];
+let notifier: ReturnType<typeof createFakeNotifier>;
 
 beforeEach(() => {
   db = createTestDb();
   base = seedBaseData(db);
+  notifier = createFakeNotifier();
 
   platformAdmin = db
     .insert(schema.users)
@@ -63,6 +66,18 @@ function addLearner(name: string) {
       name,
       email: `${name.toLowerCase()}@example.com`,
       role: UserRole.Student,
+    })
+    .returning()
+    .get();
+}
+
+function addPlatformAdmin(name: string) {
+  return db
+    .insert(schema.users)
+    .values({
+      name,
+      email: `${name.toLowerCase()}@example.com`,
+      role: UserRole.Admin,
     })
     .returning()
     .get();
@@ -135,13 +150,14 @@ function isEnrolled(userId: number) {
     .get();
 }
 
-function raise(purchaseId: number, buyerId: number) {
-  const result = raiseRefundRequest(
+async function raise(purchaseId: number, buyerId: number) {
+  const result = await raiseRefundRequest(
     db,
     purchaseId,
     buyerId,
     "It was not what I expected.",
-    NOW
+    NOW,
+    notifier
   );
   if (!result.ok) throw new Error(result.error);
   return result.refundRequestId;
@@ -158,10 +174,17 @@ function getSeat(seatId: number) {
 }
 
 describe("raising a Refund Request", () => {
-  it("lets the buyer raise one on an Individual Purchase inside the window", () => {
+  it("lets the buyer raise one on an Individual Purchase inside the window", async () => {
     const purchase = buyForSelf(base.user.id);
 
-    const result = raiseRefundRequest(db, purchase.id, base.user.id, "Nope.", NOW);
+    const result = await raiseRefundRequest(
+      db,
+      purchase.id,
+      base.user.id,
+      "Nope.",
+      NOW,
+      notifier
+    );
 
     expect(result).toMatchObject({ ok: true, kind: "individual_purchase" });
   });
@@ -175,9 +198,9 @@ describe("raising a Refund Request", () => {
     );
   });
 
-  it("allows only one Open Refund Request per Purchase", () => {
+  it("allows only one Open Refund Request per Purchase", async () => {
     const purchase = buyForSelf(base.user.id);
-    raise(purchase.id, base.user.id);
+    await raise(purchase.id, base.user.id);
 
     expect(checkRefundRequest(db, purchase.id, base.user.id, NOW)).toMatchObject(
       { ok: false, status: 409 }
@@ -248,17 +271,17 @@ describe("the refund offer on the course page", () => {
     });
   });
 
-  it("offers nothing once the purchase has been refunded", () => {
+  it("offers nothing once the purchase has been refunded", async () => {
     const purchase = buyForSelf(base.user.id);
-    const id = raise(purchase.id, base.user.id);
-    approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+    const id = await raise(purchase.id, base.user.id);
+    await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier);
 
     expect(getRefundOffer(db, base.user.id, base.course.id, NOW)).toBeNull();
   });
 });
 
 describe("approving a Refund Request", () => {
-  it("removes the buyer's Enrollment but keeps their progress", () => {
+  it("removes the buyer's Enrollment but keeps their progress", async () => {
     const purchase = buyForSelf(base.user.id);
     db.insert(schema.lessonProgress)
       .values({
@@ -267,9 +290,9 @@ describe("approving a Refund Request", () => {
         status: LessonProgressStatus.Completed,
       })
       .run();
-    const id = raise(purchase.id, base.user.id);
+    const id = await raise(purchase.id, base.user.id);
 
-    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+    const result = await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier);
 
     expect(result.ok).toBe(true);
     expect(isEnrolled(base.user.id)).toBe(false);
@@ -293,7 +316,7 @@ describe("approving a Refund Request", () => {
     });
   });
 
-  it("keeps the buyer's Enrollment if they also hold a Claimed Seat for the course", () => {
+  it("keeps the buyer's Enrollment if they also hold a Claimed Seat for the course", async () => {
     const priya = addLearner("Priya");
     const { seats } = buySeats(priya.id, 2);
     // Liam claims a Seat first, so his Enrollment came from it.
@@ -308,19 +331,19 @@ describe("approving a Refund Request", () => {
       })
       .returning()
       .get();
-    const id = raise(purchase.id, base.user.id);
+    const id = await raise(purchase.id, base.user.id);
 
-    approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+    await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier);
 
     expect(isEnrolled(base.user.id)).toBe(true);
   });
 
-  it("makes a Team Licence's Unclaimed Seats unclaimable", () => {
+  it("makes a Team Licence's Unclaimed Seats unclaimable", async () => {
     const priya = addLearner("Priya");
     const { purchase, seats } = buySeats(priya.id, 2);
-    const id = raise(purchase.id, priya.id);
+    const id = await raise(purchase.id, priya.id);
 
-    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+    const result = await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier);
 
     expect(result.ok).toBe(true);
     for (const seat of seats) {
@@ -328,27 +351,29 @@ describe("approving a Refund Request", () => {
     }
   });
 
-  it("refuses a Team Licence whose Seat was claimed after the request", () => {
+  it("refuses a Team Licence whose Seat was claimed after the request", async () => {
     const priya = addLearner("Priya");
     const { purchase, seats } = buySeats(priya.id, 2);
-    const id = raise(purchase.id, priya.id);
+    const id = await raise(purchase.id, priya.id);
     // Seats are on hold while Open, but older data can still hold a claim.
     claimSeat(seats[0].id, addLearner("Ben").id);
 
-    expect(approveRefundRequest(db, id, platformAdmin.id, null, NOW)).toMatchObject({
+    expect(
+      await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier)
+    ).toMatchObject({
       ok: false,
       status: 409,
     });
     expect(getSeatAvailability(db, getSeat(seats[1].id))).toBe("on_hold");
   });
 
-  it("lets the first decision win", () => {
+  it("lets the first decision win", async () => {
     const purchase = buyForSelf(base.user.id);
-    const id = raise(purchase.id, base.user.id);
-    approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+    const id = await raise(purchase.id, base.user.id);
+    await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier);
 
     expect(
-      declineRefundRequest(db, id, platformAdmin.id, "Too late.", NOW)
+      await declineRefundRequest(db, id, platformAdmin.id, "Too late.", NOW, notifier)
     ).toMatchObject({
       ok: false,
       status: 409,
@@ -356,11 +381,11 @@ describe("approving a Refund Request", () => {
     });
   });
 
-  it("emails the buyer that the refund is on its way", () => {
+  it("emails the buyer that the refund is on its way", async () => {
     const purchase = buyForSelf(base.user.id);
-    const id = raise(purchase.id, base.user.id);
+    const id = await raise(purchase.id, base.user.id);
 
-    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+    const result = await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier);
 
     if (!result.ok) throw new Error(result.error);
     expect(result.email.to).toBe("test@example.com");
@@ -370,26 +395,29 @@ describe("approving a Refund Request", () => {
 });
 
 describe("declining a Refund Request", () => {
-  it("needs a note", () => {
+  it("needs a note", async () => {
     const purchase = buyForSelf(base.user.id);
-    const id = raise(purchase.id, base.user.id);
+    const id = await raise(purchase.id, base.user.id);
 
-    expect(declineRefundRequest(db, id, platformAdmin.id, "  ", NOW)).toMatchObject({
+    expect(
+      await declineRefundRequest(db, id, platformAdmin.id, "  ", NOW, notifier)
+    ).toMatchObject({
       ok: false,
       status: 400,
     });
   });
 
-  it("keeps the buyer's Enrollment and lets them raise a new Refund Request", () => {
+  it("keeps the buyer's Enrollment and lets them raise a new Refund Request", async () => {
     const purchase = buyForSelf(base.user.id);
-    const id = raise(purchase.id, base.user.id);
+    const id = await raise(purchase.id, base.user.id);
 
-    const result = declineRefundRequest(
+    const result = await declineRefundRequest(
       db,
       id,
       platformAdmin.id,
       "You finished the course.",
-      NOW
+      NOW,
+      notifier
     );
 
     if (!result.ok) throw new Error(result.error);
@@ -398,22 +426,22 @@ describe("declining a Refund Request", () => {
     expect(checkRefundRequest(db, purchase.id, base.user.id, NOW).ok).toBe(true);
   });
 
-  it("frees a Team Licence's Seats again", () => {
+  it("frees a Team Licence's Seats again", async () => {
     const priya = addLearner("Priya");
     const { purchase, seats } = buySeats(priya.id, 1);
-    const id = raise(purchase.id, priya.id);
+    const id = await raise(purchase.id, priya.id);
     expect(getSeatAvailability(db, getSeat(seats[0].id))).toBe("on_hold");
 
-    declineRefundRequest(db, id, platformAdmin.id, "Seats are in use.", NOW);
+    await declineRefundRequest(db, id, platformAdmin.id, "Seats are in use.", NOW, notifier);
 
     expect(getSeatAvailability(db, getSeat(seats[0].id))).toBe("available");
   });
 });
 
 describe("listing Refund Requests", () => {
-  it("shows a Platform Admin live figures and the rules a request breaks", () => {
+  it("shows a Platform Admin live figures and the rules a request breaks", async () => {
     const purchase = buyForSelf(base.user.id);
-    const id = raise(purchase.id, base.user.id);
+    const id = await raise(purchase.id, base.user.id);
     // Since raising the request, the buyer has finished half the course.
     db.insert(schema.lessonProgress)
       .values(
@@ -441,10 +469,10 @@ describe("listing Refund Requests", () => {
     });
   });
 
-  it("shows a Team Licence's Seats instead of the buyer's progress", () => {
+  it("shows a Team Licence's Seats instead of the buyer's progress", async () => {
     const priya = addLearner("Priya");
     const { purchase } = buySeats(priya.id, 3);
-    raise(purchase.id, priya.id);
+    await raise(purchase.id, priya.id);
 
     const [row] = listRefundRequestsForReview(db, RefundStatus.Open, NOW);
 
@@ -455,17 +483,18 @@ describe("listing Refund Requests", () => {
     });
   });
 
-  it("lists only the requested status, oldest first", () => {
+  it("lists only the requested status, oldest first", async () => {
     const first = buyForSelf(base.user.id);
     const ben = addLearner("Ben");
     const second = buyForSelf(ben.id);
-    const firstId = raise(first.id, base.user.id);
-    const secondId = raiseRefundRequest(
+    const firstId = await raise(first.id, base.user.id);
+    const secondId = await raiseRefundRequest(
       db,
       second.id,
       ben.id,
       "Changed my mind.",
-      new Date(NOW.getTime() + 60_000)
+      new Date(NOW.getTime() + 60_000),
+      notifier
     );
     if (!secondId.ok) throw new Error(secondId.error);
 
@@ -473,17 +502,17 @@ describe("listing Refund Requests", () => {
       listRefundRequestsForReview(db, RefundStatus.Open, NOW).map((r) => r.id)
     ).toEqual([firstId, secondId.refundRequestId]);
 
-    approveRefundRequest(db, firstId, platformAdmin.id, null, NOW);
+    await approveRefundRequest(db, firstId, platformAdmin.id, null, NOW, notifier);
 
     expect(
       listRefundRequestsForReview(db, RefundStatus.Approved, NOW)
     ).toMatchObject([{ id: firstId, decidedByName: "Pat Admin" }]);
   });
 
-  it("shows a buyer their decided requests with the decline note", () => {
+  it("shows a buyer their decided requests with the decline note", async () => {
     const purchase = buyForSelf(base.user.id);
-    const id = raise(purchase.id, base.user.id);
-    declineRefundRequest(db, id, platformAdmin.id, "Past half way.", NOW);
+    const id = await raise(purchase.id, base.user.id);
+    await declineRefundRequest(db, id, platformAdmin.id, "Past half way.", NOW, notifier);
 
     expect(listRefundRequestsForBuyer(db, base.user.id)).toMatchObject([
       { id, status: RefundStatus.Declined, decisionNote: "Past half way." },
@@ -500,5 +529,236 @@ describe("listing Refund Requests", () => {
       { seatCount: 2, claimedSeatCount: 1, canRequestRefund: false },
       { seatCount: 2, claimedSeatCount: 0, canRequestRefund: true },
     ]);
+  });
+});
+
+describe("Refund Request Notifications", () => {
+  function sentTo(userId: number) {
+    return notifier.sent.filter((sent) => sent.recipientIds.includes(userId));
+  }
+
+  describe("raising one", () => {
+    it("confirms it to the buyer, from Cadence and with nowhere to go", async () => {
+      const purchase = buyForSelf(base.user.id);
+      const id = await raise(purchase.id, base.user.id);
+
+      expect(sentTo(base.user.id)).toEqual([
+        {
+          kind: "refund-request-received",
+          recipientIds: [base.user.id],
+          sender: null,
+          idempotencyKey: `refund-request-received:${id}`,
+          url: null,
+          data: { courseTitle: "Test Course", amount: 7900 },
+        },
+      ]);
+    });
+
+    it("tells every current Platform Admin, and nobody else", async () => {
+      const secondAdmin = addPlatformAdmin("Quinn");
+      const formerAdmin = addPlatformAdmin("Rory");
+      db.update(schema.users)
+        .set({ role: UserRole.Student })
+        .where(eq(schema.users.id, formerAdmin.id))
+        .run();
+      const purchase = buyForSelf(base.user.id);
+
+      const id = await raise(purchase.id, base.user.id);
+
+      expect(
+        notifier.sent.filter((sent) => sent.kind === "open-refund-request")
+      ).toEqual([
+        {
+          kind: "open-refund-request",
+          recipientIds: [platformAdmin.id, secondAdmin.id],
+          sender: { id: base.user.id, name: "Test User", avatarUrl: null },
+          idempotencyKey: `open-refund-request:${id}`,
+          url: "/admin/refunds",
+          data: {
+            courseTitle: "Test Course",
+            amount: 7900,
+            reason: "It was not what I expected.",
+          },
+        },
+      ]);
+    });
+
+    it("leaves out a Platform Admin who raised it, but still confirms it", async () => {
+      const secondAdmin = addPlatformAdmin("Quinn");
+      const purchase = buyForSelf(platformAdmin.id);
+
+      await raise(purchase.id, platformAdmin.id);
+
+      expect(sentTo(platformAdmin.id).map((sent) => sent.kind)).toEqual([
+        "refund-request-received",
+      ]);
+      expect(sentTo(secondAdmin.id).map((sent) => sent.kind)).toEqual([
+        "open-refund-request",
+      ]);
+    });
+
+    it("sends only the confirmation when no other Platform Admin exists", async () => {
+      const purchase = buyForSelf(platformAdmin.id);
+
+      await raise(purchase.id, platformAdmin.id);
+
+      expect(notifier.sent.map((sent) => sent.kind)).toEqual([
+        "refund-request-received",
+      ]);
+    });
+
+    it("sends nothing when it is rejected", async () => {
+      const purchase = buyForSelf(base.user.id, 15);
+
+      const result = await raiseRefundRequest(
+        db,
+        purchase.id,
+        base.user.id,
+        "Too late.",
+        NOW,
+        notifier
+      );
+
+      expect(result.ok).toBe(false);
+      expect(notifier.sent).toEqual([]);
+    });
+  });
+
+  describe("deciding one", () => {
+    it("tells the buyer it was approved, with the note", async () => {
+      const purchase = buyForSelf(base.user.id);
+      const id = await raise(purchase.id, base.user.id);
+      notifier = createFakeNotifier();
+
+      await approveRefundRequest(
+        db,
+        id,
+        platformAdmin.id,
+        "Sorry it didn't suit you.",
+        NOW,
+        notifier
+      );
+
+      expect(notifier.sent).toEqual([
+        {
+          kind: "refund-request-approved",
+          recipientIds: [base.user.id],
+          sender: { id: platformAdmin.id, name: "Pat Admin", avatarUrl: null },
+          idempotencyKey: `refund-request-approved:${id}`,
+          url: "/settings",
+          data: {
+            courseTitle: "Test Course",
+            purchaseKind: "individual_purchase",
+            decisionNote: "Sorry it didn't suit you.",
+          },
+        },
+      ]);
+    });
+
+    it("tells the buyer it was declined, with the note", async () => {
+      const purchase = buyForSelf(base.user.id);
+      const id = await raise(purchase.id, base.user.id);
+      notifier = createFakeNotifier();
+
+      await declineRefundRequest(
+        db,
+        id,
+        platformAdmin.id,
+        " Past half way. ",
+        NOW,
+        notifier
+      );
+
+      expect(notifier.sent).toEqual([
+        {
+          kind: "refund-request-declined",
+          recipientIds: [base.user.id],
+          sender: { id: platformAdmin.id, name: "Pat Admin", avatarUrl: null },
+          idempotencyKey: `refund-request-declined:${id}`,
+          url: "/settings",
+          data: {
+            courseTitle: "Test Course",
+            purchaseKind: "individual_purchase",
+            decisionNote: "Past half way.",
+          },
+        },
+      ]);
+    });
+
+    it.each([
+      ["approved", approveRefundRequest],
+      ["declined", declineRefundRequest],
+    ])(
+      "opens the team page for a Team Licence that is %s",
+      async (_decision, decide) => {
+        const priya = addLearner("Priya");
+        const { purchase } = buySeats(priya.id, 2);
+        const id = await raise(purchase.id, priya.id);
+        notifier = createFakeNotifier();
+
+        await decide(db, id, platformAdmin.id, "A note.", NOW, notifier);
+
+        expect(notifier.sent).toMatchObject([
+          {
+            recipientIds: [priya.id],
+            url: "/team",
+            data: { purchaseKind: "team_licence" },
+          },
+        ]);
+      }
+    );
+
+    it.each([
+      ["approving", approveRefundRequest],
+      ["declining", declineRefundRequest],
+    ])(
+      "sends nothing to a Platform Admin %s their own",
+      async (_decision, decide) => {
+        const purchase = buyForSelf(platformAdmin.id);
+        const id = await raise(purchase.id, platformAdmin.id);
+        notifier = createFakeNotifier();
+
+        await decide(db, id, platformAdmin.id, "A note.", NOW, notifier);
+
+        expect(notifier.sent).toEqual([]);
+      }
+    );
+
+    it("sends nothing when the decision is rejected", async () => {
+      const purchase = buyForSelf(base.user.id);
+      const id = await raise(purchase.id, base.user.id);
+      await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier);
+      notifier = createFakeNotifier();
+
+      await declineRefundRequest(db, id, platformAdmin.id, "No.", NOW, notifier);
+      await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifier);
+      await declineRefundRequest(db, id, platformAdmin.id, " ", NOW, notifier);
+      await approveRefundRequest(db, 9999, platformAdmin.id, null, NOW, notifier);
+
+      expect(notifier.sent).toEqual([]);
+    });
+  });
+
+  it("raises and decides one as usual when sending fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    notifier = createFakeNotifier(new Error("vendor is down"));
+    const purchase = buyForSelf(base.user.id);
+
+    const id = await raise(purchase.id, base.user.id);
+    const result = await approveRefundRequest(
+      db,
+      id,
+      platformAdmin.id,
+      null,
+      NOW,
+      notifier
+    );
+
+    expect(result.ok).toBe(true);
+    expect(isEnrolled(base.user.id)).toBe(false);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining("vendor is down")
+    );
+    logged.mockRestore();
   });
 });

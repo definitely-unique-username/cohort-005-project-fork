@@ -33,6 +33,8 @@ export type NotificationProfile = {
 
 export interface Notifier {
   send(notification: Notification): Promise<void>;
+  /** Takes the Notification a comment caused out of its recipient's feed. */
+  archiveForComment(commentId: number): Promise<void>;
   /** Creates the person, or updates them. Leaves their preferences alone. */
   saveProfile(profile: NotificationProfile): Promise<void>;
   /** Null when Cadence has never written preferences for this person. */
@@ -63,6 +65,18 @@ export async function sendNotification(
   }
 }
 
+/** Archives after the comment's deletion has committed. Best effort, too. */
+export async function archiveCommentNotification(
+  notifier: Notifier,
+  commentId: number
+): Promise<void> {
+  try {
+    await notifier.archiveForComment(commentId);
+  } catch (error) {
+    logNotifierFailure(`archive comment ${commentId}`, error);
+  }
+}
+
 /** Logs only the message: a vendor's error can carry the whole request. */
 export function logNotifierFailure(attempted: string, error: unknown) {
   const reason = error instanceof Error ? error.message : String(error);
@@ -85,6 +99,11 @@ export function loggingNotifier(): Notifier {
     async send(notification) {
       console.info(
         `[notifications] Not sent, Knock isn't configured: ${notification.idempotencyKey} to ${notification.recipientIds.join(", ")}`
+      );
+    },
+    async archiveForComment(commentId) {
+      console.info(
+        `[notifications] Not archived, Knock isn't configured: comment ${commentId}`
       );
     },
     async issueFeedCredentials() {

@@ -26,7 +26,12 @@ export type KnockConfig = {
 };
 
 const WORKFLOWS: Record<NotificationKind, string> = {
+  "discussion-question": "discussion-question",
   "discussion-reply": "discussion-reply",
+  "refund-request-received": "refund-request-received",
+  "refund-request-approved": "refund-request-approved",
+  "refund-request-declined": "refund-request-declined",
+  "open-refund-request": "open-refund-request",
 };
 
 const CATEGORIES: Record<NotificationCategory, string> = {
@@ -92,6 +97,17 @@ export function knockNotifier(config: KnockConfig): Notifier {
           data: { ...data, kind, url },
         },
         { idempotencyKey }
+      );
+    },
+
+    async archiveForComment(commentId) {
+      // The bulk update rather than looking messages up first: Knock's message
+      // list forgets them after 30 days, but the feed keeps them for ever.
+      // Never send it without trigger_data, or it archives the whole channel.
+      await knock.channels.bulk.updateMessageStatus(
+        config.feedChannelId,
+        "archive",
+        { trigger_data: JSON.stringify({ commentId }) }
       );
     },
 
