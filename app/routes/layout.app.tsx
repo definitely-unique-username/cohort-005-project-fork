@@ -1,8 +1,20 @@
+import { useState } from "react";
 import { Outlet } from "react-router";
 import type { Route } from "./+types/layout.app";
 import { Sidebar } from "~/components/sidebar";
 import { DevUI } from "~/components/dev-ui";
 import { Toaster } from "sonner";
+import {
+  FeedProvider,
+  useFeed,
+} from "~/components/prototype-notifications/feed";
+import { PrototypeSwitcher } from "~/components/prototype-notifications/switcher";
+import { VariantABell } from "~/components/prototype-notifications/variant-a";
+import { VariantBNavItem } from "~/components/prototype-notifications/variant-b";
+import {
+  VariantCPanel,
+  VariantCToggle,
+} from "~/components/prototype-notifications/variant-c";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { eq, and, or, sql, desc } from "drizzle-orm";
@@ -216,7 +228,23 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
-export default function AppLayout({ loaderData }: Route.ComponentProps) {
+// PROTOTYPE: three Notification Feed variants, switchable via `?variant=`, in
+// the real app shell on every page. Not for main.
+export default function AppLayout(props: Route.ComponentProps) {
+  return (
+    <FeedProvider userId={props.loaderData.currentUser?.id ?? null}>
+      <Shell {...props} />
+    </FeedProvider>
+  );
+}
+
+function Shell({ loaderData }: Route.ComponentProps) {
+  const { variant, items, mark } = useFeed();
+  const [panelOpen, setPanelOpen] = useState(false);
+  const closePanel = () => {
+    setPanelOpen(false);
+    mark("read", items?.filter((i) => !i.read).map((i) => i.id) ?? []);
+  };
   const {
     users,
     currentUser,
@@ -233,7 +261,21 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         currentUser={currentUser}
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
+        headerSlot={currentUser && variant === "A" && <VariantABell />}
+        navSlot={currentUser && variant === "B" && <VariantBNavItem />}
+        footerSlot={
+          currentUser &&
+          variant === "C" && (
+            <VariantCToggle
+              open={panelOpen}
+              onToggle={() => (panelOpen ? closePanel() : setPanelOpen(true))}
+            />
+          )
+        }
       />
+      {currentUser && variant === "C" && panelOpen && (
+        <VariantCPanel onClose={closePanel} />
+      )}
       <main className="flex-1 overflow-y-auto">
         <Outlet />
       </main>
@@ -244,6 +286,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         countryTierInfo={countryTierInfo}
         countries={countries}
       />
+      <PrototypeSwitcher />
       <Toaster position="bottom-right" richColors closeButton />
     </div>
   );
