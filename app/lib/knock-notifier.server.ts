@@ -27,6 +27,8 @@ export type KnockConfig = {
 
 const WORKFLOWS: Record<NotificationKind, string> = {
   "discussion-reply": "discussion-reply",
+  "new-enrollment": "new-enrollment",
+  "seat-claimed": "seat-claimed",
 };
 
 const CATEGORIES: Record<NotificationCategory, string> = {

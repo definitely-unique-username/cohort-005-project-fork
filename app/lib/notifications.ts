@@ -23,6 +23,20 @@ export const notificationContentSchema = z.discriminatedUnion("kind", [
       snippet: z.string(),
     }),
   }),
+  z.object({
+    kind: z.literal("new-enrollment"),
+    url: urlSchema,
+    data: z.object({ courseTitle: z.string() }),
+  }),
+  z.object({
+    kind: z.literal("seat-claimed"),
+    url: urlSchema,
+    data: z.object({
+      courseTitle: z.string(),
+      /** Left on that Team Licence, not the whole team. */
+      unclaimedSeats: z.number().int(),
+    }),
+  }),
 ]);
 
 export type NotificationContent = z.infer<typeof notificationContentSchema>;

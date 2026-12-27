@@ -272,7 +272,8 @@ describe("Discussion Reply Notifications", () => {
     const question = await post(base.user.id, "Why?");
     const snippetOf = async (body: string) => {
       await post(base.instructor.id, body, question.id);
-      return notifier.sent.at(-1)?.data.snippet;
+      const last = notifier.sent.at(-1);
+      return last?.kind === "discussion-reply" ? last.data.snippet : undefined;
     };
 
     expect(
