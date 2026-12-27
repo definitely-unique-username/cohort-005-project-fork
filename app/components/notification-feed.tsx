@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { Bell, MessageSquare, Receipt } from "lucide-react";
+import { Bell, MessageSquare, Receipt, Settings } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -162,6 +162,14 @@ export function NotificationBell({ userId }: { userId: number }) {
           <h2 id={headingId} className="font-semibold">
             Notifications
           </h2>
+          <Link
+            to="/settings#notifications"
+            onClick={() => setOpen(false)}
+            aria-label="Notification settings"
+            className="ml-auto rounded-md p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <Settings className="size-4" />
+          </Link>
         </div>
 
         {notifications.length > 0 ? (

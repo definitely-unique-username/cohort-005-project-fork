@@ -70,6 +70,23 @@ export const notificationContentSchema = z.discriminatedUnion("kind", [
 export type NotificationContent = z.infer<typeof notificationContentSchema>;
 export type NotificationKind = NotificationContent["kind"];
 
+/** What each person can turn on or off. Every Notification is in one category. */
+export const notificationPreferencesSchema = z.object({
+  "refund-request-updates": z.boolean(),
+  "open-refund-requests": z.boolean(),
+  "seat-claims": z.boolean(),
+  enrollments: z.boolean(),
+  "discussion-questions": z.boolean(),
+  "discussion-replies": z.boolean(),
+});
+
+export const notificationCategorySchema = notificationPreferencesSchema.keyof();
+
+export type NotificationPreferences = z.infer<
+  typeof notificationPreferencesSchema
+>;
+export type NotificationCategory = z.infer<typeof notificationCategorySchema>;
+
 /** What the browser needs to open one person's Notification Feed. */
 export const feedCredentialsSchema = z.object({
   userId: z.number().int(),

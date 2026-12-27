@@ -1,9 +1,16 @@
 import Knock, {
   buildUserTokenGrant,
   Grants,
+  NotFoundError,
   signUserToken,
 } from "@knocklabs/node";
-import type { NotificationKind } from "~/lib/notifications";
+import {
+  notificationCategorySchema,
+  notificationPreferencesSchema,
+  type NotificationCategory,
+  type NotificationKind,
+  type NotificationPreferences,
+} from "~/lib/notifications";
 import type { Notifier } from "~/lib/notifier.server";
 
 // ─── Knock ───
@@ -26,6 +33,43 @@ const WORKFLOWS: Record<NotificationKind, string> = {
   "refund-request-declined": "refund-request-declined",
   "open-refund-request": "open-refund-request",
 };
+
+const CATEGORIES: Record<NotificationCategory, string> = {
+  "refund-request-updates": "refund-request-updates",
+  "open-refund-requests": "open-refund-requests",
+  "seat-claims": "seat-claims",
+  enrollments: "enrollments",
+  "discussion-questions": "discussion-questions",
+  "discussion-replies": "discussion-replies",
+};
+
+const PREFERENCE_SET = "default";
+
+type PreferenceSet = Awaited<ReturnType<Knock["users"]["getPreferences"]>>;
+
+/**
+ * Null unless all six categories are set. Knock mixes the environment's default
+ * preferences into everyone's, so finding one category doesn't show that the
+ * person has preferences of their own. Cadence always writes all six at once.
+ *
+ * So adding a category, or setting all six in Knock's environment defaults,
+ * needs another way to tell.
+ */
+function readPreferences(set: PreferenceSet): NotificationPreferences | null {
+  const inFeed = notificationCategorySchema.options.map((category) => {
+    const setting = set.categories?.[CATEGORIES[category]];
+    return [
+      category,
+      typeof setting === "object"
+        ? setting.channel_types?.in_app_feed
+        : setting,
+    ];
+  });
+  const parsed = notificationPreferencesSchema.safeParse(
+    Object.fromEntries(inFeed)
+  );
+  return parsed.success ? parsed.data : null;
+}
 
 // Sending happens while someone waits for their page, so give up quickly.
 const TIMEOUT_MS = 3_000;
@@ -65,6 +109,41 @@ export function knockNotifier(config: KnockConfig): Notifier {
         "archive",
         { trigger_data: JSON.stringify({ commentId }) }
       );
+    },
+
+    async saveProfile({ id, name, email, avatarUrl }) {
+      await knock.users.update(String(id), { name, email, avatar: avatarUrl });
+    },
+
+    async getPreferences(userId) {
+      try {
+        return readPreferences(
+          await knock.users.getPreferences(String(userId), PREFERENCE_SET)
+        );
+      } catch (error) {
+        // Knock hasn't heard of this person yet.
+        if (error instanceof NotFoundError) return null;
+        throw error;
+      }
+    },
+
+    async savePreferences(userId, changes) {
+      const categories: Record<
+        string,
+        { channel_types: { in_app_feed: boolean } }
+      > = {};
+      for (const category of notificationCategorySchema.options) {
+        const enabled = changes[category];
+        if (enabled === undefined) continue;
+        categories[CATEGORIES[category]] = {
+          channel_types: { in_app_feed: enabled },
+        };
+      }
+      await knock.users.setPreferences(String(userId), PREFERENCE_SET, {
+        // Knock replaces the whole set unless told to merge.
+        __persistence_strategy__: "merge",
+        categories,
+      });
     },
 
     async issueFeedCredentials(userId) {

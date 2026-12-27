@@ -57,5 +57,9 @@ export default [
     "api/notification-feed-credentials",
     "routes/api.notification-feed-credentials.ts"
   ),
+  route(
+    "api/notification-preferences",
+    "routes/api.notification-preferences.ts"
+  ),
   route("api/set-dev-country", "routes/api.set-dev-country.ts"),
 ] satisfies RouteConfig;

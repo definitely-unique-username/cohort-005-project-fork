@@ -20,6 +20,7 @@
     "seed-wayfinder-issues": "bash scripts/seed-wayfinder-issues.sh",
     "setup-knock": "bash scripts/setup-knock.sh",
     "knock": "tsx scripts/knock/cli.ts",
+    "sync-users": "tsx scripts/sync-users.ts",
     "db:migrate": "drizzle-kit migrate",
     "loc": "git ls-files | grep -vE '(lock|.db|_snapshot.json)' | xargs wc -l"
   },
