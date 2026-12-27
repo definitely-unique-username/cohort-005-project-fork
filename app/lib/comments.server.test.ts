@@ -381,6 +381,21 @@ describe("Discussion Reply Notifications", () => {
     logged.mockRestore();
   });
 
+  it("keeps the comment and logs when its Notification can't be built", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Nested too deeply for the markdown parser.
+    const body = `${">".repeat(4_990)} Why?`;
+
+    const question = await post(base.user.id, body);
+
+    expect(getCommentById(db, question.id)?.body).toBe(body);
+    expect(notifier.sent).toEqual([]);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining(`comment ${question.id}`)
+    );
+    logged.mockRestore();
+  });
+
   it("shortens the snippet to plain text", async () => {
     const question = await post(base.user.id, "Why?");
     const snippetOf = async (body: string) => {

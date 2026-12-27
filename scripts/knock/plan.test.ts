@@ -1,8 +1,14 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { planWorkflow, readSigningKey, type KnockWorkflow } from "./plan";
+import { workflowBody, type CatalogueWorkflow } from "./catalogue";
+import {
+  knockWorkflowSchema,
+  planWorkflow,
+  readSigningKey,
+  type KnockWorkflow,
+} from "./plan";
 
-const desired = {
+const desired: CatalogueWorkflow = {
   key: "new-enrollment",
   name: "New Enrollment",
   category: "enrollments",
@@ -42,9 +48,13 @@ describe("planWorkflow", () => {
     ]);
   });
 
-  it("drops an email step", () => {
-    expect(plan(workflow({ steps: [feedStep, emailStep] }))).toEqual([
-      "steps use [in-app, knock-email], should be [in-app]",
+  it("leaves a workflow with a later email step alone", () => {
+    expect(plan(workflow({ steps: [feedStep, emailStep] }))).toEqual([]);
+  });
+
+  it("reports a missing feed step", () => {
+    expect(plan(workflow({ steps: [emailStep] }))).toEqual([
+      "has no in-app step",
     ]);
   });
 
@@ -64,11 +74,45 @@ describe("planWorkflow", () => {
       "has uncommitted changes that need committing",
     ]);
   });
+});
 
-  it("reports a step that isn't a plain channel step", () => {
-    expect(
-      plan(workflow({ steps: [{ ref: "wait", type: "delay" }, feedStep] }))
-    ).toEqual(["steps use [delay, in-app], should be [in-app]"]);
+describe("workflowBody", () => {
+  it("has only the feed step for a new workflow", () => {
+    const { steps } = workflowBody(desired, "in-app");
+
+    expect(steps).toEqual([expect.objectContaining(feedStep)]);
+  });
+
+  it("keeps the other steps, in order and unchanged", () => {
+    const delay = { ref: "wait", type: "delay", settings: { delay_for: 5 } };
+    const email = { ...emailStep, template: { subject: "Someone enrolled" } };
+    const existing = knockWorkflowSchema.parse(
+      workflow({ steps: [feedStep, delay, email] })
+    );
+
+    const { steps } = workflowBody(desired, "in-app", existing);
+
+    expect(steps).toEqual([expect.objectContaining(feedStep), delay, email]);
+  });
+
+  it("keeps the feed step's ref, which other steps can depend on", () => {
+    const existing = workflow({
+      steps: [{ ...feedStep, ref: "in_app_feed_1" }, emailStep],
+    });
+
+    const { steps } = workflowBody(desired, "in-app", existing);
+
+    expect(steps.map(({ ref }) => ref)).toEqual(["in_app_feed_1", "email"]);
+  });
+
+  it("puts a missing feed step before the others", () => {
+    const { steps } = workflowBody(
+      desired,
+      "in-app",
+      workflow({ steps: [emailStep] })
+    );
+
+    expect(steps.map(({ ref }) => ref)).toEqual(["feed", "email"]);
   });
 });
 

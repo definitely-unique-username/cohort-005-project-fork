@@ -89,7 +89,9 @@ export function knockNotifier(config: KnockConfig): Notifier {
       await knock.workflows.trigger(
         WORKFLOWS[kind],
         {
-          recipients: recipientIds.map(String),
+          // As objects, because Knock drops a send to a bare id it doesn't know.
+          // This creates the person, and leaves what it knows of others alone.
+          recipients: recipientIds.map((id) => ({ id: String(id) })),
           actor: sender && {
             id: String(sender.id),
             name: sender.name,

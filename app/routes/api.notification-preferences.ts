@@ -35,8 +35,8 @@ export async function action({ request }: Route.ActionArgs) {
     });
   }
 
-  // Returned, not thrown: a throw would replace the whole Settings page, and
-  // the switch only needs to go back. An error status also skips reloading.
+  // Returned, not thrown: the request was fine, and the switch only needs to go
+  // back.
   if (result === "failed") return data({ saved: false }, { status: 502 });
   return data({ saved: true });
 }

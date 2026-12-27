@@ -9,9 +9,8 @@ import {
   ne,
   sql,
 } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { alias } from "drizzle-orm/sqlite-core";
-import * as schema from "~/db/schema";
+import type { Db, Queryable } from "~/db";
 import {
   coupons,
   courses,
@@ -28,7 +27,11 @@ import {
   UserRole,
 } from "~/db/schema";
 import { getNotificationSender } from "~/lib/notification-sender.server";
-import { sendNotification, type Notifier } from "~/lib/notifier.server";
+import {
+  sendAll,
+  type Notification,
+  type Notifier,
+} from "~/lib/notifier.server";
 import { formatPrice } from "~/lib/utils";
 import {
   REFUND_COMPLETION_LIMIT,
@@ -44,10 +47,6 @@ import {
 //
 // Every function takes the database first, so tests can hand in an in-memory
 // one. Uses positional parameters (project convention).
-
-export type Db = BetterSQLite3Database<typeof schema>;
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-export type Queryable = Db | Tx;
 
 type Purchase = typeof purchases.$inferSelect;
 type Seat = typeof coupons.$inferSelect;
@@ -401,12 +400,8 @@ export async function raiseRefundRequest(
     .returning()
     .get();
 
-  await notifyOfNewRequest(
-    db,
-    refundRequest,
-    purchase,
-    course.title,
-    notifier
+  await sendAll(notifier, `new Refund Request ${refundRequest.id}`, () =>
+    newRequestNotifications(db, refundRequest, purchase, course.title)
   );
 
   return {
@@ -431,23 +426,22 @@ export async function raiseRefundRequest(
 }
 
 /** Confirms a new Refund Request to the buyer, and tells Platform Admins. */
-async function notifyOfNewRequest(
+function newRequestNotifications(
   db: Db,
   refundRequest: typeof refunds.$inferSelect,
   purchase: Purchase,
-  courseTitle: string,
-  notifier: Notifier
-) {
+  courseTitle: string
+): Notification[] {
   const amount = purchase.amountPaid;
-  const sends = [
-    sendNotification(notifier, {
+  const notifications: Notification[] = [
+    {
       kind: "refund-request-received",
       recipientIds: [purchase.userId],
       sender: null,
       idempotencyKey: `refund-request-received:${refundRequest.id}`,
       url: null,
       data: { courseTitle, amount },
-    }),
+    },
   ];
 
   const buyer = getNotificationSender(db, purchase.userId);
@@ -460,20 +454,17 @@ async function notifyOfNewRequest(
     .map((row) => row.id);
 
   if (buyer && platformAdminIds.length > 0) {
-    sends.push(
-      sendNotification(notifier, {
-        kind: "open-refund-request",
-        recipientIds: platformAdminIds,
-        sender: buyer,
-        idempotencyKey: `open-refund-request:${refundRequest.id}`,
-        url: "/admin/refunds",
-        data: { courseTitle, amount, reason: refundRequest.reason },
-      })
-    );
+    notifications.push({
+      kind: "open-refund-request",
+      recipientIds: platformAdminIds,
+      sender: buyer,
+      idempotencyKey: `open-refund-request:${refundRequest.id}`,
+      url: "/admin/refunds",
+      data: { courseTitle, amount, reason: refundRequest.reason },
+    });
   }
 
-  // Together, so an outage holds the buyer up for one timeout and not two.
-  await Promise.all(sends);
+  return notifications;
 }
 
 // ─── Listing Refund Requests ───
@@ -753,12 +744,13 @@ export async function approveRefundRequest(
   });
 
   if (result.ok) {
-    await notifyOfDecision(
-      db,
-      refundRequestId,
-      "refund-request-approved",
-      platformAdminId,
-      notifier
+    await sendAll(notifier, `approved Refund Request ${refundRequestId}`, () =>
+      decisionNotifications(
+        db,
+        refundRequestId,
+        "refund-request-approved",
+        platformAdminId
+      )
     );
   }
   return result;
@@ -813,43 +805,45 @@ export async function declineRefundRequest(
   });
 
   if (result.ok) {
-    await notifyOfDecision(
-      db,
-      refundRequestId,
-      "refund-request-declined",
-      platformAdminId,
-      notifier
+    await sendAll(notifier, `declined Refund Request ${refundRequestId}`, () =>
+      decisionNotifications(
+        db,
+        refundRequestId,
+        "refund-request-declined",
+        platformAdminId
+      )
     );
   }
   return result;
 }
 
 /** Tells the buyer, unless they are the Platform Admin who decided it. */
-async function notifyOfDecision(
+function decisionNotifications(
   db: Db,
   refundRequestId: number,
   kind: "refund-request-approved" | "refund-request-declined",
-  platformAdminId: number,
-  notifier: Notifier
-) {
+  platformAdminId: number
+): Notification[] {
   const decided = selectRefundRequests(db)
     .where(eq(refunds.id, refundRequestId))
     .get();
   const sender = getNotificationSender(db, platformAdminId);
-  if (!decided || !sender) return;
+  if (!decided || !sender) return [];
 
   const { purchase, courseTitle, decisionNote } = decided;
-  if (purchase.userId === platformAdminId) return;
+  if (purchase.userId === platformAdminId) return [];
 
   const purchaseKind = kindOf(getSeats(db, purchase.id));
-  await sendNotification(notifier, {
-    kind,
-    recipientIds: [purchase.userId],
-    sender,
-    idempotencyKey: `${kind}:${refundRequestId}`,
-    url: purchaseKind === "team_licence" ? "/team" : "/settings",
-    data: { courseTitle, purchaseKind, decisionNote },
-  });
+  return [
+    {
+      kind,
+      recipientIds: [purchase.userId],
+      sender,
+      idempotencyKey: `${kind}:${refundRequestId}`,
+      url: purchaseKind === "team_licence" ? "/team" : "/settings",
+      data: { courseTitle, purchaseKind, decisionNote },
+    },
+  ];
 }
 
 /** The email the buyer gets once their Refund Request is decided. */

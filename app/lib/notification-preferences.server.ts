@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
-import { coupons, purchases, UserRole, users } from "~/db/schema";
+import type { Db } from "~/db";
+import { coupons, courses, purchases, UserRole, users } from "~/db/schema";
 import type { NotificationCategory } from "~/lib/notifications";
 import { logNotifierFailure, type Notifier } from "~/lib/notifier.server";
-import type { Db } from "~/lib/refunds.server";
 import { DEFAULT_PREFERENCES } from "~/lib/user-sync.server";
 
 // ─── Notification preferences ───
@@ -37,12 +37,20 @@ function categoriesShownTo(db: Db, userId: number): NotificationCategory[] {
       .innerJoin(purchases, eq(coupons.purchaseId, purchases.id))
       .where(eq(purchases.userId, userId))
       .get() !== undefined;
+  // Owning a course is what makes someone a recipient, and it outlasts a change
+  // of role.
+  const ownsCourse =
+    db
+      .select({ id: courses.id })
+      .from(courses)
+      .where(eq(courses.instructorId, userId))
+      .get() !== undefined;
 
   const shown: NotificationCategory[] = [];
   if (hasPurchase) shown.push("refund-request-updates");
   if (user.role === UserRole.Admin) shown.push("open-refund-requests");
   if (hasTeamLicence) shown.push("seat-claims");
-  if (user.role === UserRole.Instructor) {
+  if (user.role === UserRole.Instructor || ownsCourse) {
     shown.push("enrollments", "discussion-questions");
   }
   shown.push("discussion-replies");

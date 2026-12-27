@@ -5,7 +5,7 @@ import {
   type NotificationProfile,
   type Notifier,
 } from "~/lib/notifier.server";
-import type { Db } from "~/lib/refunds.server";
+import type { Db } from "~/db";
 
 // ─── User sync ───
 // Keeps the notification vendor's copy of a person in step with Cadence's, and
