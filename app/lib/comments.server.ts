@@ -1,14 +1,15 @@
 import { eq } from "drizzle-orm";
+import type { Db } from "~/db";
 import { comments, courses, lessons, modules } from "~/db/schema";
 import { commentSnippet } from "~/lib/comment-snippet";
 import { MAX_COMMENT_LENGTH, MIN_COMMENT_LENGTH } from "~/lib/comments";
 import { getNotificationSender } from "~/lib/notification-sender.server";
 import {
   archiveCommentNotification,
-  sendNotification,
+  sendAll,
+  type Notification,
   type Notifier,
 } from "~/lib/notifier.server";
-import type { Db } from "~/lib/refunds.server";
 
 // ─── Comments ───
 // Creating, editing and deleting the comments on a lesson: Discussion Questions,
@@ -100,7 +101,9 @@ export async function createComment(
     .returning()
     .get();
 
-  await notifyOfComment(db, comment, parent, course, notifier);
+  await sendAll(notifier, `comment ${comment.id}`, () =>
+    commentNotifications(db, comment, parent, course)
+  );
 
   return comment;
 }
@@ -109,36 +112,37 @@ export async function createComment(
  * Tells the Instructor about a Discussion Question, or a Discussion Question's
  * author about a Discussion Reply.
  */
-async function notifyOfComment(
+function commentNotifications(
   db: Db,
   comment: Comment,
   parent: Comment | null,
-  course: LessonCourse,
-  notifier: Notifier
-) {
+  course: LessonCourse
+): Notification[] {
   // A top-level comment by the Instructor isn't a Discussion Question, so an
   // answer to it isn't a Discussion Reply.
-  if (parent?.userId === course.instructorId) return;
+  if (parent?.userId === course.instructorId) return [];
 
   const recipientId = parent ? parent.userId : course.instructorId;
-  if (recipientId === comment.userId) return;
+  if (recipientId === comment.userId) return [];
 
   const sender = getNotificationSender(db, comment.userId);
-  if (!sender) return;
+  if (!sender) return [];
 
   const kind = parent ? "discussion-reply" : "discussion-question";
-  await sendNotification(notifier, {
-    kind,
-    recipientIds: [recipientId],
-    sender,
-    idempotencyKey: `${kind}:${comment.id}`,
-    url: commentPath(course.courseSlug, comment),
-    data: {
-      commentId: comment.id,
-      lessonTitle: course.lessonTitle,
-      snippet: commentSnippet(comment.body),
+  return [
+    {
+      kind,
+      recipientIds: [recipientId],
+      sender,
+      idempotencyKey: `${kind}:${comment.id}`,
+      url: commentPath(course.courseSlug, comment),
+      data: {
+        commentId: comment.id,
+        lessonTitle: course.lessonTitle,
+        snippet: commentSnippet(comment.body),
+      },
     },
-  });
+  ];
 }
 
 /** Where a comment is shown. The anchor is rendered by CommentThread. */

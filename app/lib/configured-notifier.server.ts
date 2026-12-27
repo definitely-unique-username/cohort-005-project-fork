@@ -18,23 +18,21 @@ export function getNotifier(): Notifier {
 /** Null, with a warning naming what's missing, when Knock isn't configured. */
 export function connectToKnock(): Notifier | null {
   const env = { ...readDotEnv(), ...process.env };
-  const {
-    KNOCK_PUBLIC_API_KEY: publicKey,
-    KNOCK_SECRET_API_KEY: secretKey,
-    KNOCK_SIGNING_KEY: signingKey,
-    KNOCK_FEED_CHANNEL_ID: feedChannelId,
-  } = env;
-
-  if (publicKey && secretKey && signingKey && feedChannelId) {
-    return knockNotifier({ publicKey, secretKey, signingKey, feedChannelId });
+  const missing: string[] = [];
+  function read(name: string) {
+    const value = env[name];
+    if (!value) missing.push(name);
+    return value ?? "";
   }
 
-  const missing = [
-    "KNOCK_PUBLIC_API_KEY",
-    "KNOCK_SECRET_API_KEY",
-    "KNOCK_SIGNING_KEY",
-    "KNOCK_FEED_CHANNEL_ID",
-  ].filter((name) => !env[name]);
+  const config = {
+    publicKey: read("KNOCK_PUBLIC_API_KEY"),
+    secretKey: read("KNOCK_SECRET_API_KEY"),
+    signingKey: read("KNOCK_SIGNING_KEY"),
+    feedChannelId: read("KNOCK_FEED_CHANNEL_ID"),
+  };
+  if (missing.length === 0) return knockNotifier(config);
+
   console.warn(
     `[notifications] Not connected to Knock. Missing: ${missing.join(", ")}`
   );

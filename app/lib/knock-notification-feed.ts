@@ -9,10 +9,11 @@ import {
   notificationContentSchema,
   type FeedCredentials,
 } from "~/lib/notifications";
-import type {
-  FeedNotification,
-  FeedState,
-  NotificationFeed,
+import {
+  retryUntilItWorks,
+  type FeedNotification,
+  type FeedState,
+  type NotificationFeed,
 } from "~/lib/notification-feed";
 
 // ─── Knock ───
@@ -23,8 +24,9 @@ const PAGE_SIZE = 50;
 
 // Renewing this early leaves time to retry before the old token stops working.
 const RENEW_BEFORE_EXPIRY_MS = 5 * 60_000;
-const FIRST_RETRY_MS = 5_000;
-const LONGEST_RETRY_MS = 5 * 60_000;
+
+// Knock limits quick reads, so opening the feed twice in a row reads it once.
+const REFRESH_GAP_MS = 2_000;
 
 // The live connection's reply to joining the feed's channel.
 const joinedSchema = z.object({
@@ -71,7 +73,16 @@ export function knockNotificationFeed(
     // The server decides what Knock knows about a person.
     identificationStrategy: "skip",
     timeBeforeExpirationInMs: RENEW_BEFORE_EXPIRY_MS,
-    onUserTokenExpiring: renewTokenUntilItWorks,
+    // Knock's client doesn't try again, so this only returns with a new token.
+    onUserTokenExpiring: async () => {
+      const token = await retryUntilItWorks(
+        renewToken,
+        () => closed,
+        (error) =>
+          console.error("Could not renew the Notification Feed's token", error)
+      );
+      return token ?? undefined;
+    },
   });
   const feed = knock.feeds.initialize(credentials.feedId, {
     page_size: PAGE_SIZE,
@@ -170,7 +181,12 @@ export function knockNotificationFeed(
     return ok;
   }
 
-  const readFromTop = () => read(() => ({}));
+  let topReadAt = 0;
+  const readFromTop = () =>
+    read(() => {
+      topReadAt = Date.now();
+      return {};
+    });
 
   /** Fetches whatever arrived while nothing was listening. */
   async function catchUp() {
@@ -223,20 +239,6 @@ export function knockNotificationFeed(
     if (!closed) watchSocket();
   });
 
-  /** Knock's client doesn't try again, so this only returns with a new token. */
-  async function renewTokenUntilItWorks(): Promise<string | void> {
-    let retryIn = FIRST_RETRY_MS;
-    while (!closed) {
-      try {
-        return await renewToken();
-      } catch (error) {
-        console.error("Could not renew the Notification Feed's token", error);
-      }
-      await new Promise((resolve) => setTimeout(resolve, retryIn));
-      retryIn = Math.min(retryIn * 2, LONGEST_RETRY_MS);
-    }
-  }
-
   return {
     getState: () => state,
 
@@ -248,6 +250,13 @@ export function knockNotificationFeed(
     async load() {
       watchSocket();
       feed.listenForUpdates();
+      await readFromTop();
+    },
+
+    async refresh() {
+      if (status === "loading" || Date.now() - topReadAt < REFRESH_GAP_MS) {
+        return;
+      }
       await readFromTop();
     },
 
@@ -279,8 +288,15 @@ export function knockNotificationFeed(
     },
 
     async markAllSeen() {
+      const seenBefore = seenUpTo;
       seenUpTo = feed.getState().items[0]?.inserted_at;
-      throwIfRefused(await feed.markAllAsSeen());
+      try {
+        throwIfRefused(await feed.markAllAsSeen());
+      } catch (error) {
+        seenUpTo = seenBefore;
+        void readFromTop();
+        throw error;
+      }
     },
 
     async markAllRead() {

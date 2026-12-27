@@ -26,6 +26,7 @@ import { UserAvatar } from "~/components/user-avatar";
 import {
   connectNotificationFeed,
   emptyFeed,
+  retryUntilItWorks,
   type FeedNotification,
   type FeedState,
   type NotificationFeed,
@@ -46,17 +47,22 @@ function useNotificationFeed(userId: number) {
     let current = true;
     let opened: NotificationFeed | undefined;
 
+    function onFailure(error: unknown) {
+      console.error("Could not open the Notification Feed", error);
+      if (current) setFeed(UNAVAILABLE);
+    }
+
     async function open() {
-      try {
-        const connected = await connectNotificationFeed(userId);
-        if (!current) return connected.close();
-        opened = connected;
-        setFeed(connected);
-        await connected.load();
-      } catch (error) {
-        console.error("Could not open the Notification Feed", error);
-        if (current) setFeed(UNAVAILABLE);
-      }
+      const connected = await retryUntilItWorks(
+        () => connectNotificationFeed(userId),
+        () => !current,
+        onFailure
+      );
+      if (!connected) return;
+      if (!current) return connected.close();
+      opened = connected;
+      setFeed(connected);
+      await connected.load().catch(onFailure);
     }
     void open();
 
@@ -155,14 +161,27 @@ export function NotificationBell({ userId }: { userId: number }) {
   const headingId = useId();
   const { status, notifications, unseenCount, unreadCount, older } = state;
 
+  // How many were unseen when marking them last failed. A failure brings the
+  // count back, and trying again at once could go on for as long as an outage.
+  const failedToMark = useRef(0);
+
   // Also runs when the feed finishes loading after it was opened.
   useEffect(() => {
-    if (open && status === "ready" && unseenCount > 0) {
+    if (open && status === "ready" && unseenCount > failedToMark.current) {
       feed.markAllSeen().catch((error: unknown) => {
+        failedToMark.current = Math.max(failedToMark.current, unseenCount);
         console.error("Could not mark Notifications as seen", error);
       });
     }
   }, [feed, open, status, unseenCount]);
+
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    if (!next) return;
+    failedToMark.current = 0;
+    // An open feed isn't told when a comment's Notification is archived.
+    void feed.refresh();
+  }
 
   function markRead(notification: FeedNotification) {
     feed.markRead(notification.id).catch(() => {
@@ -178,7 +197,7 @@ export function NotificationBell({ userId }: { userId: number }) {
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger
         aria-label={
           unseenCount > 0
@@ -351,7 +370,10 @@ function NotificationRow({
 
       <span className="min-w-0 flex-1">
         <span
-          className={cn("block truncate text-sm", !read && "font-semibold")}
+          className={cn(
+            "block text-sm wrap-anywhere",
+            !read && "font-semibold"
+          )}
         >
           {!read && <span className="sr-only">Unread: </span>}
           {title}

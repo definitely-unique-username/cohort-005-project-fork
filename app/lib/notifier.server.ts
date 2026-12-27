@@ -5,7 +5,7 @@ import type {
 } from "~/lib/notifications";
 
 // ─── Sending Notifications ───
-// Services take a Notifier as a parameter and send through sendNotification.
+// Services take a Notifier as a parameter and send through sendAll.
 // Adapters: Knock (knock-notifier.server.ts), one that only logs, and an
 // in-memory fake for tests (~/test/fake-notifier).
 
@@ -49,12 +49,31 @@ export interface Notifier {
 }
 
 /**
- * Sends a Notification after the caller's write has committed.
+ * Builds and sends the Notifications one event causes. Call it after the
+ * event's write has committed. `event` names it in the log, e.g. "comment 12".
  *
  * Best effort: a failure is logged and goes no further, so nothing a person
- * does in Cadence fails because a Notification couldn't be sent.
+ * does in Cadence fails because a Notification couldn't be built or sent.
  */
-export async function sendNotification(
+export async function sendAll(
+  notifier: Notifier,
+  event: string,
+  build: () => Notification[]
+): Promise<void> {
+  let notifications: Notification[];
+  try {
+    notifications = build();
+  } catch (error) {
+    logNotifierFailure(`build Notifications for ${event}`, error);
+    return;
+  }
+  // At once, so a slow vendor holds the person up for one timeout, not several.
+  await Promise.all(
+    notifications.map((notification) => send(notifier, notification))
+  );
+}
+
+async function send(
   notifier: Notifier,
   notification: Notification
 ): Promise<void> {

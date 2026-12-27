@@ -9,6 +9,7 @@ import { parseParams, parseFormData } from "~/lib/validation";
 import { getSeatAvailability } from "~/lib/refunds.server";
 import { getNotifier } from "~/lib/configured-notifier.server";
 import {
+  canClaimFrom,
   claimSeat,
   getSeatByCode,
   isEnrolled,
@@ -46,8 +47,8 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export async function loader({ params, request }: Route.LoaderArgs) {
   const { code } = parseParams(params, redeemParamsSchema);
 
-  const coupon = getSeatByCode(db, code);
-  if (!coupon) {
+  const seat = getSeatByCode(db, code);
+  if (!seat) {
     throw data("Coupon not found.", { status: 404 });
   }
 
@@ -58,14 +59,14 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     );
   }
 
-  const course = getCourseById(coupon.courseId);
+  const course = getCourseById(seat.courseId);
   if (!course) {
     throw data("Course not found.", { status: 404 });
   }
 
-  const alreadyRedeemed = coupon.redeemedByUserId !== null;
-  const alreadyEnrolled = isEnrolled(db, currentUserId, coupon.courseId);
-  const availability = getSeatAvailability(db, coupon);
+  const alreadyRedeemed = seat.redeemedByUserId !== null;
+  const alreadyEnrolled = isEnrolled(db, currentUserId, seat.courseId);
+  const availability = getSeatAvailability(db, seat);
   const unavailableReason =
     availability === "on_hold"
       ? SEAT_ON_HOLD
@@ -80,11 +81,10 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     const purchase = db
       .select()
       .from(purchases)
-      .where(eq(purchases.id, coupon.purchaseId))
+      .where(eq(purchases.id, seat.purchaseId))
       .get();
-    if (purchase?.country && purchase.country !== (userCountry ?? "")) {
-      countryMismatch = true;
-    }
+    countryMismatch =
+      purchase !== undefined && !canClaimFrom(userCountry, purchase);
   }
 
   return {
@@ -117,7 +117,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     db,
     code,
     currentUserId,
-    userCountry ?? "",
+    userCountry,
     new Date(),
     getNotifier()
   );

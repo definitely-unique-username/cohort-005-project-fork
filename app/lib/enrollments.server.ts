@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
+import type { Db, Queryable } from "~/db";
 import {
   coupons,
   courses,
@@ -11,15 +12,11 @@ import {
 } from "~/db/schema";
 import { getNotificationSender } from "~/lib/notification-sender.server";
 import {
-  sendNotification,
+  sendAll,
   type Notification,
   type Notifier,
 } from "~/lib/notifier.server";
-import {
-  getSeatAvailability,
-  type Db,
-  type Queryable,
-} from "~/lib/refunds.server";
+import { getSeatAvailability } from "~/lib/refunds.server";
 
 // ─── Enrollments ───
 // The ways onto a course: an Individual Purchase, or claiming a Seat on a Team
@@ -33,6 +30,7 @@ import {
 
 type Enrollment = typeof enrollments.$inferSelect;
 type Seat = typeof coupons.$inferSelect;
+type Purchase = typeof purchases.$inferSelect;
 
 export function isEnrolled(db: Queryable, userId: number, courseId: number) {
   const existing = db
@@ -54,7 +52,7 @@ function enroll(db: Queryable, userId: number, courseId: number, now: Date) {
 }
 
 // ─── Notifications ───
-// Built inside the transaction, so they describe what it wrote, and sent after.
+// Built straight after the transaction commits, so a failure can't undo it.
 
 function describeEnrollment(db: Queryable, enrollment: Enrollment) {
   const student = getNotificationSender(db, enrollment.userId);
@@ -124,15 +122,6 @@ function seatClaimedNotifications(
   ];
 }
 
-// At once, so a slow vendor holds the person up for one timeout, not several.
-async function sendAll(notifier: Notifier, notifications: Notification[]) {
-  await Promise.all(
-    notifications.map((notification) =>
-      sendNotification(notifier, notification)
-    )
-  );
-}
-
 // ─── Purchases ───
 
 function createPurchase(
@@ -166,19 +155,17 @@ export async function buyForSelf(
   now: Date,
   notifier: Notifier
 ): Promise<Enrollment | null> {
-  const bought = db.transaction((tx) => {
+  const enrollment = db.transaction((tx) => {
     if (isEnrolled(tx, userId, courseId)) return null;
     createPurchase(tx, userId, courseId, amountPaid, country, now);
-    const enrollment = enroll(tx, userId, courseId, now);
-    return {
-      enrollment,
-      notifications: newEnrollmentNotifications(tx, enrollment),
-    };
+    return enroll(tx, userId, courseId, now);
   });
-  if (!bought) return null;
+  if (!enrollment) return null;
 
-  await sendAll(notifier, bought.notifications);
-  return bought.enrollment;
+  await sendAll(notifier, `Enrollment ${enrollment.id}`, () =>
+    newEnrollmentNotifications(db, enrollment)
+  );
+  return enrollment;
 }
 
 function getOrCreateTeam(db: Queryable, userId: number, now: Date) {
@@ -246,24 +233,35 @@ export const SEAT_ON_HOLD =
 export const SEAT_REFUNDED =
   "This seat is no longer available. Ask the person who shared it with you.";
 
-export type ClaimResult =
-  { ok: true; enrollment: Enrollment } | { ok: false; error: string };
+type ClaimFailure = { ok: false; error: string };
+type Claim =
+  | { ok: true; enrollment: Enrollment; seat: Seat; teamAdminId: number }
+  | ClaimFailure;
+export type ClaimResult = { ok: true; enrollment: Enrollment } | ClaimFailure;
 
 export function getSeatByCode(db: Queryable, code: string) {
   return db.select().from(coupons).where(eq(coupons.code, code)).get();
+}
+
+/** Whether someone in `country` may claim a Seat from this Purchase. */
+export function canClaimFrom(
+  country: string | null,
+  purchase: Pick<Purchase, "country">
+) {
+  // With no country on record for the buyer, there is nothing to match.
+  return !purchase.country || purchase.country === country;
 }
 
 export async function claimSeat(
   db: Db,
   code: string,
   userId: number,
-  /** Empty when it isn't known. */
-  userCountry: string,
+  /** Null when it isn't known. */
+  userCountry: string | null,
   now: Date,
   notifier: Notifier
 ): Promise<ClaimResult> {
-  const notifications: Notification[] = [];
-  const result = db.transaction((tx): ClaimResult => {
+  const claimed = db.transaction((tx): Claim => {
     const seat = getSeatByCode(tx, code);
     if (!seat) {
       return { ok: false, error: "Coupon not found" };
@@ -290,7 +288,7 @@ export async function claimSeat(
       .where(eq(purchases.id, seat.purchaseId))
       .get();
     if (!purchase) throw new Error(`Seat ${seat.id} has no Purchase`);
-    if (purchase.country && purchase.country !== userCountry) {
+    if (!canClaimFrom(userCountry, purchase)) {
       return {
         ok: false,
         error:
@@ -303,13 +301,14 @@ export async function claimSeat(
       .where(eq(coupons.id, seat.id))
       .run();
     const enrollment = enroll(tx, userId, seat.courseId, now);
-    notifications.push(
-      ...seatClaimedNotifications(tx, seat, purchase.userId, enrollment),
-      ...newEnrollmentNotifications(tx, enrollment)
-    );
-    return { ok: true, enrollment };
+    return { ok: true, enrollment, seat, teamAdminId: purchase.userId };
   });
+  if (!claimed.ok) return claimed;
 
-  await sendAll(notifier, notifications);
-  return result;
+  const { enrollment, seat, teamAdminId } = claimed;
+  await sendAll(notifier, `claimed Seat ${seat.id}`, () => [
+    ...seatClaimedNotifications(db, seat, teamAdminId, enrollment),
+    ...newEnrollmentNotifications(db, enrollment),
+  ]);
+  return { ok: true, enrollment };
 }

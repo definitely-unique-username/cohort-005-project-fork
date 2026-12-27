@@ -7,11 +7,14 @@ export const knockWorkflowSchema = z.object({
   active: z.boolean(),
   categories: z.array(z.string()).nullish(),
   steps: z.array(
-    z.object({
-      ref: z.string(),
-      type: z.string(),
-      channel_key: z.string().nullish(),
-    })
+    z
+      .object({
+        ref: z.string(),
+        type: z.string(),
+        channel_key: z.string().nullish(),
+      })
+      // Everything else about a step, so that it can be written back unchanged.
+      .passthrough()
   ),
 });
 
@@ -29,11 +32,9 @@ function differences(
       `categories are [${categories}], should be [${desired.category}]`
     );
   }
-  const steps = workflow.steps
-    .map((step) => step.channel_key ?? step.type)
-    .join(", ");
-  if (steps !== channelKey) {
-    reasons.push(`steps use [${steps}], should be [${channelKey}]`);
+  // Other steps, such as a later email, are none of this script's business.
+  if (!workflow.steps.some((step) => step.channel_key === channelKey)) {
+    reasons.push(`has no ${channelKey} step`);
   }
   return reasons;
 }

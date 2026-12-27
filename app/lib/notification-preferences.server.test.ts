@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import { createFakeNotifier } from "~/test/fake-notifier";
 import * as schema from "~/db/schema";
@@ -63,6 +64,13 @@ function addTeamLicence(userId: number) {
     .run();
 }
 
+function changeRole(userId: number, role: schema.UserRole) {
+  db.update(schema.users)
+    .set({ role })
+    .where(eq(schema.users.id, userId))
+    .run();
+}
+
 async function shownTo(userId: number) {
   const switches = await loadPreferenceSwitches(db, userId, notifier);
   return switches?.map(({ category }) => category);
@@ -99,6 +107,16 @@ describe("which switches a person sees", () => {
   });
 
   it("shows an Instructor Enrollments and Discussion Questions", async () => {
+    expect(await shownTo(base.instructor.id)).toEqual([
+      "enrollments",
+      "discussion-questions",
+      "discussion-replies",
+    ]);
+  });
+
+  it("keeps an Instructor's switches for a course owner whose role changed", async () => {
+    changeRole(base.instructor.id, schema.UserRole.Student);
+
     expect(await shownTo(base.instructor.id)).toEqual([
       "enrollments",
       "discussion-questions",
@@ -179,6 +197,24 @@ describe("saving a switch", () => {
     expect(notifier.preferences.get(base.instructor.id)).toEqual({
       ...DEFAULTS,
       "discussion-replies": false,
+    });
+  });
+
+  it("lets a course owner whose role changed mute Discussion Questions", async () => {
+    changeRole(base.instructor.id, schema.UserRole.Admin);
+
+    const result = await savePreferenceSwitch(
+      db,
+      base.instructor.id,
+      "discussion-questions",
+      false,
+      notifier
+    );
+
+    expect(result).toBe("saved");
+    expect(notifier.preferences.get(base.instructor.id)).toEqual({
+      ...DEFAULTS,
+      "discussion-questions": false,
     });
   });
 

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
+import type { Queryable } from "~/db";
 import { users } from "~/db/schema";
 import type { NotificationSender } from "~/lib/notifier.server";
-import type { Queryable } from "~/lib/refunds.server";
 
 /** The person a Notification is shown as coming from. */
 export function getNotificationSender(

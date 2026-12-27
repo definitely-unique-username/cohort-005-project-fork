@@ -229,6 +229,7 @@ async function plansFor(environment: string) {
   const committed = await workflowsIn(environment, true);
   const plans = CATALOGUE.map((desired) => ({
     desired,
+    existing: latest.get(desired.key),
     reasons: planWorkflow({
       desired,
       channelKey,
@@ -282,7 +283,7 @@ async function setUpWorkflows() {
   if (ENV === DEVELOPMENT) {
     // Knock refuses a workflow whose category isn't in the account's list.
     const missing = await missingCategories();
-    for (const { desired } of pending) {
+    for (const { desired, existing } of pending) {
       if (missing.includes(desired.category)) {
         console.log(
           `  • ${desired.key} skipped: no ${desired.category} category`
@@ -299,7 +300,7 @@ async function setUpWorkflows() {
         },
         {
           method: "PUT",
-          body: { workflow: workflowBody(desired, channelKey) },
+          body: { workflow: workflowBody(desired, channelKey, existing) },
         }
       );
       ok(`${desired.key} written and committed`);

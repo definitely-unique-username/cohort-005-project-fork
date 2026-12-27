@@ -35,11 +35,19 @@ export interface NotificationFeed {
   /** Calls back after every change. Returns a function that stops it. */
   subscribe(onChange: () => void): () => void;
   load(): Promise<void>;
+  /**
+   * Starts again from the newest, which also drops Notifications that have been
+   * archived. Does nothing if the list has only just been read.
+   */
+  refresh(): Promise<void>;
   /** Adds the next page of older Notifications to the end of the list. */
   loadOlder(): Promise<void>;
   /** Rejects if it couldn't be saved. */
   markRead(notificationId: string): Promise<void>;
-  /** Covers the whole feed, including Notifications not listed here. */
+  /**
+   * Covers the whole feed, including Notifications not listed here. Rejects if
+   * it couldn't be saved.
+   */
   markAllSeen(): Promise<void>;
   /**
    * Covers the whole feed, including Notifications not listed here. Rejects if
@@ -62,12 +70,35 @@ export function emptyFeed(status: FeedState["status"]): NotificationFeed {
     getState: () => state,
     subscribe: () => () => {},
     load: async () => {},
+    refresh: async () => {},
     loadOlder: async () => {},
     markRead: async () => {},
     markAllSeen: async () => {},
     markAllRead: async () => {},
     close: () => {},
   };
+}
+
+const FIRST_RETRY_MS = 5_000;
+const LONGEST_RETRY_MS = 5 * 60_000;
+
+/** Waits longer after each failure. Null once `isStopped` says to give up. */
+export async function retryUntilItWorks<T>(
+  attempt: () => Promise<T>,
+  isStopped: () => boolean,
+  onFailure: (error: unknown) => void
+): Promise<T | null> {
+  let retryIn = FIRST_RETRY_MS;
+  while (!isStopped()) {
+    try {
+      return await attempt();
+    } catch (error) {
+      onFailure(error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, retryIn));
+    retryIn = Math.min(retryIn * 2, LONGEST_RETRY_MS);
+  }
+  return null;
 }
 
 const credentialsResponseSchema = z.object({
