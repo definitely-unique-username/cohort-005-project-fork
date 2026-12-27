@@ -12,15 +12,57 @@ const urlSchema = z
   .regex(/^\/(?![/\\])/, "Must be a path inside Cadence")
   .nullable();
 
+const discussionDataSchema = z.object({
+  commentId: z.number().int(),
+  lessonTitle: z.string(),
+  snippet: z.string(),
+});
+
+const refundDecisionDataSchema = z.object({
+  courseTitle: z.string(),
+  purchaseKind: z.enum(["individual_purchase", "team_licence"]),
+  decisionNote: z.string().nullable(),
+});
+
 /** One entry per kind of Notification. Keep `data` flat: no nested objects. */
 export const notificationContentSchema = z.discriminatedUnion("kind", [
   z.object({
+    kind: z.literal("discussion-question"),
+    url: urlSchema,
+    data: discussionDataSchema,
+  }),
+  z.object({
     kind: z.literal("discussion-reply"),
     url: urlSchema,
+    data: discussionDataSchema,
+  }),
+  z.object({
+    kind: z.literal("refund-request-received"),
+    url: urlSchema,
     data: z.object({
-      commentId: z.number().int(),
-      lessonTitle: z.string(),
-      snippet: z.string(),
+      courseTitle: z.string(),
+      /** In cents. */
+      amount: z.number().int(),
+    }),
+  }),
+  z.object({
+    kind: z.literal("refund-request-approved"),
+    url: urlSchema,
+    data: refundDecisionDataSchema,
+  }),
+  z.object({
+    kind: z.literal("refund-request-declined"),
+    url: urlSchema,
+    data: refundDecisionDataSchema,
+  }),
+  z.object({
+    kind: z.literal("open-refund-request"),
+    url: urlSchema,
+    data: z.object({
+      courseTitle: z.string(),
+      /** In cents. */
+      amount: z.number().int(),
+      reason: z.string(),
     }),
   }),
 ]);

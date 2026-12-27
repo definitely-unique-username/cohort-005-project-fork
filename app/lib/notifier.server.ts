@@ -21,6 +21,8 @@ export type Notification = NotificationContent & {
 
 export interface Notifier {
   send(notification: Notification): Promise<void>;
+  /** Takes the Notification a comment caused out of its recipient's feed. */
+  archiveForComment(commentId: number): Promise<void>;
   /** Null when there is no feed to open. */
   issueFeedCredentials(userId: number): Promise<FeedCredentials | null>;
 }
@@ -38,12 +40,26 @@ export async function sendNotification(
   try {
     await notifier.send(notification);
   } catch (error) {
-    // Only the message: a vendor's error can carry the whole request.
-    const reason = error instanceof Error ? error.message : String(error);
-    console.error(
-      `[notifications] Could not send ${notification.idempotencyKey}: ${reason}`
-    );
+    logFailure(`send ${notification.idempotencyKey}`, error);
   }
+}
+
+/** Archives after the comment's deletion has committed. Best effort, too. */
+export async function archiveCommentNotification(
+  notifier: Notifier,
+  commentId: number
+): Promise<void> {
+  try {
+    await notifier.archiveForComment(commentId);
+  } catch (error) {
+    logFailure(`archive comment ${commentId}`, error);
+  }
+}
+
+function logFailure(attempt: string, error: unknown) {
+  // Only the message: a vendor's error can carry the whole request.
+  const reason = error instanceof Error ? error.message : String(error);
+  console.error(`[notifications] Could not ${attempt}: ${reason}`);
 }
 
 /** Used when Knock isn't configured: logs each send, and has no feed. */
@@ -52,6 +68,11 @@ export function loggingNotifier(): Notifier {
     async send(notification) {
       console.info(
         `[notifications] Not sent, Knock isn't configured: ${notification.idempotencyKey} to ${notification.recipientIds.join(", ")}`
+      );
+    },
+    async archiveForComment(commentId) {
+      console.info(
+        `[notifications] Not archived, Knock isn't configured: comment ${commentId}`
       );
     },
     async issueFeedCredentials() {
