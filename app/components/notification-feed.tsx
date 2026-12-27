@@ -1,6 +1,14 @@
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Link } from "react-router";
-import { Bell, MessageSquare, Receipt, Settings } from "lucide-react";
+import { Bell, Check, MessageSquare, Receipt, Settings } from "lucide-react";
+import { toast } from "sonner";
 import {
   Popover,
   PopoverContent,
@@ -11,6 +19,7 @@ import {
   connectNotificationFeed,
   emptyFeed,
   type FeedNotification,
+  type FeedState,
   type NotificationFeed,
 } from "~/lib/notification-feed";
 import { cn, formatPrice, formatRelativeTime } from "~/lib/utils";
@@ -121,12 +130,29 @@ export function NotificationBell({ userId }: { userId: number }) {
   const { feed, state } = useNotificationFeed(userId);
   const [open, setOpen] = useState(false);
   const headingId = useId();
-  const { status, notifications, unseenCount } = state;
+  const { status, notifications, unseenCount, unreadCount, older } = state;
 
   // Also runs when the feed finishes loading after it was opened.
   useEffect(() => {
-    if (open && status === "ready" && unseenCount > 0) void feed.markAllSeen();
+    if (open && status === "ready" && unseenCount > 0) {
+      feed.markAllSeen().catch((error: unknown) => {
+        console.error("Could not mark Notifications as seen", error);
+      });
+    }
   }, [feed, open, status, unseenCount]);
+
+  function markRead(notification: FeedNotification) {
+    feed.markRead(notification.id).catch(() => {
+      toast.error("That Notification couldn't be marked as read.");
+    });
+  }
+
+  function markAllRead() {
+    if (unreadCount === 0) return;
+    feed.markAllRead().catch(() => {
+      toast.error("Your Notifications couldn't be marked as read.");
+    });
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -162,29 +188,42 @@ export function NotificationBell({ userId }: { userId: number }) {
           <h2 id={headingId} className="font-semibold">
             Notifications
           </h2>
+          <button
+            type="button"
+            onClick={markAllRead}
+            // Not `disabled`, which would drop keyboard focus once used.
+            aria-disabled={unreadCount === 0}
+            className="ml-auto rounded-sm text-xs font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          >
+            Mark all as read
+          </button>
           <Link
             to="/settings#notifications"
             onClick={() => setOpen(false)}
             aria-label="Notification settings"
-            className="ml-auto rounded-md p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="rounded-md p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <Settings className="size-4" />
           </Link>
         </div>
 
-        {notifications.length > 0 ? (
+        {notifications.length > 0 || older !== "none" ? (
           <ul className="flex-1 overflow-y-auto">
             {notifications.map((notification) => (
-              <li key={notification.id}>
-                <NotificationRow
-                  notification={notification}
-                  onOpen={() => {
-                    void feed.markRead(notification.id);
-                    if (notification.url) setOpen(false);
-                  }}
-                />
-              </li>
+              <NotificationRow
+                key={notification.id}
+                notification={notification}
+                onMarkRead={() => markRead(notification)}
+                onOpen={() => {
+                  markRead(notification);
+                  if (notification.url) setOpen(false);
+                }}
+              />
             ))}
+            <OlderNotifications
+              older={older}
+              onLoad={() => void feed.loadOlder()}
+            />
           </ul>
         ) : (
           <p
@@ -201,18 +240,67 @@ export function NotificationBell({ userId }: { userId: number }) {
   );
 }
 
+/** The end of the list. Loads the next page as it comes into view. */
+function OlderNotifications({
+  older,
+  onLoad,
+}: {
+  older: FeedState["older"];
+  onLoad: () => void;
+}) {
+  const ref = useRef<HTMLLIElement>(null);
+  const load = useEffectEvent(onLoad);
+
+  // Watches afresh after each page, in case the end is still in view.
+  useEffect(() => {
+    if (older !== "more" || !ref.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) load();
+      },
+      { root: ref.current.parentElement, rootMargin: "200px" }
+    );
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [older]);
+
+  if (older === "none") return null;
+  return (
+    <li ref={ref} className="p-3 text-center text-xs text-muted-foreground">
+      {older === "failed" ? (
+        <>
+          Older Notifications couldn't be loaded.{" "}
+          <button
+            type="button"
+            onClick={onLoad}
+            className="rounded-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Try again
+          </button>
+        </>
+      ) : (
+        "Loading…"
+      )}
+    </li>
+  );
+}
+
 function NotificationRow({
   notification,
+  onMarkRead,
   onOpen,
 }: {
   notification: FeedNotification;
+  onMarkRead: () => void;
   onOpen: () => void;
 }) {
   const { icon, title, context } = describe(notification);
   const { url, sender, read, createdAt } = notification;
 
+  const rowRef = useRef<HTMLLIElement>(null);
+
   const className =
-    "flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+    "flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
   const content = (
     <>
       {/* Decorative: the title already names the sender. */}
@@ -253,16 +341,32 @@ function NotificationRow({
     </>
   );
 
-  if (!url) {
-    return (
-      <button type="button" onClick={onOpen} className={className}>
-        {content}
-      </button>
-    );
-  }
   return (
-    <Link to={url} onClick={onOpen} className={className}>
-      {content}
-    </Link>
+    <li ref={rowRef} className="flex items-center hover:bg-accent">
+      {url ? (
+        <Link to={url} onClick={onOpen} className={className}>
+          {content}
+        </Link>
+      ) : (
+        <button type="button" onClick={onOpen} className={className}>
+          {content}
+        </button>
+      )}
+      {!read && (
+        <button
+          type="button"
+          aria-label={`Mark as read: ${title}`}
+          title="Mark as read"
+          onClick={() => {
+            onMarkRead();
+            // This button is about to go, so keep keyboard focus on its row.
+            rowRef.current?.querySelector<HTMLElement>("a, button")?.focus();
+          }}
+          className="mr-3 shrink-0 rounded-md p-1.5 text-muted-foreground outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Check className="size-4" />
+        </button>
+      )}
+    </li>
   );
 }
