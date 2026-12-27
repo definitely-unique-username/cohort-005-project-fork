@@ -1,8 +1,13 @@
 import { eq } from "drizzle-orm";
-import { comments, courses, lessons, modules, users } from "~/db/schema";
+import { comments, courses, lessons, modules } from "~/db/schema";
 import { commentSnippet } from "~/lib/comment-snippet";
 import { MAX_COMMENT_LENGTH, MIN_COMMENT_LENGTH } from "~/lib/comments";
-import { sendNotification, type Notifier } from "~/lib/notifier.server";
+import { getNotificationSender } from "~/lib/notification-sender.server";
+import {
+  archiveCommentNotification,
+  sendNotification,
+  type Notifier,
+} from "~/lib/notifier.server";
 import type { Db } from "~/lib/refunds.server";
 
 // ─── Comments ───
@@ -95,42 +100,43 @@ export async function createComment(
     .returning()
     .get();
 
-  if (parent) {
-    await notifyOfReply(db, comment, parent, course, notifier);
-  }
+  await notifyOfComment(db, comment, parent, course, notifier);
 
   return comment;
 }
 
-async function notifyOfReply(
+/**
+ * Tells the Instructor about a Discussion Question, or a Discussion Question's
+ * author about a Discussion Reply.
+ */
+async function notifyOfComment(
   db: Db,
-  reply: Comment,
-  question: Comment,
+  comment: Comment,
+  parent: Comment | null,
   course: LessonCourse,
   notifier: Notifier
 ) {
   // A top-level comment by the Instructor isn't a Discussion Question, so an
   // answer to it isn't a Discussion Reply.
-  if (question.userId === course.instructorId) return;
-  if (question.userId === reply.userId) return;
+  if (parent?.userId === course.instructorId) return;
 
-  const sender = db
-    .select({ id: users.id, name: users.name, avatarUrl: users.avatarUrl })
-    .from(users)
-    .where(eq(users.id, reply.userId))
-    .get();
+  const recipientId = parent ? parent.userId : course.instructorId;
+  if (recipientId === comment.userId) return;
+
+  const sender = getNotificationSender(db, comment.userId);
   if (!sender) return;
 
+  const kind = parent ? "discussion-reply" : "discussion-question";
   await sendNotification(notifier, {
-    kind: "discussion-reply",
-    recipientIds: [question.userId],
+    kind,
+    recipientIds: [recipientId],
     sender,
-    idempotencyKey: `discussion-reply:${reply.id}`,
-    url: commentPath(course.courseSlug, reply),
+    idempotencyKey: `${kind}:${comment.id}`,
+    url: commentPath(course.courseSlug, comment),
     data: {
-      commentId: reply.id,
+      commentId: comment.id,
       lessonTitle: course.lessonTitle,
-      snippet: commentSnippet(reply.body),
+      snippet: commentSnippet(comment.body),
     },
   });
 }
@@ -168,12 +174,13 @@ export function updateComment(
     .get();
 }
 
-export function deleteComment(
+export async function deleteComment(
   db: Db,
   commentId: number,
   userId: number,
   isStaff: boolean,
-  now: Date
+  now: Date,
+  notifier: Notifier
 ) {
   const existing = getCommentById(db, commentId);
   if (!existing) {
@@ -186,10 +193,14 @@ export function deleteComment(
     return existing;
   }
 
-  return db
+  const deleted = db
     .update(comments)
     .set({ deletedAt: now.toISOString() })
     .where(eq(comments.id, commentId))
     .returning()
     .get();
+
+  await archiveCommentNotification(notifier, commentId);
+
+  return deleted;
 }

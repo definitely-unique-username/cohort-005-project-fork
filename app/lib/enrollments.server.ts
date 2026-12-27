@@ -7,9 +7,9 @@ import {
   purchases,
   teamMembers,
   teams,
-  users,
   TeamMemberRole,
 } from "~/db/schema";
+import { getNotificationSender } from "~/lib/notification-sender.server";
 import {
   sendNotification,
   type Notification,
@@ -57,11 +57,7 @@ function enroll(db: Queryable, userId: number, courseId: number, now: Date) {
 // Built inside the transaction, so they describe what it wrote, and sent after.
 
 function describeEnrollment(db: Queryable, enrollment: Enrollment) {
-  const student = db
-    .select({ id: users.id, name: users.name, avatarUrl: users.avatarUrl })
-    .from(users)
-    .where(eq(users.id, enrollment.userId))
-    .get();
+  const student = getNotificationSender(db, enrollment.userId);
   const course = db
     .select()
     .from(courses)

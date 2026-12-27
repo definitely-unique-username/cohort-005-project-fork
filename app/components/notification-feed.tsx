@@ -4,6 +4,7 @@ import {
   Bell,
   GraduationCap,
   MessageSquare,
+  Receipt,
   Settings,
   Ticket,
 } from "lucide-react";
@@ -19,7 +20,7 @@ import {
   type FeedNotification,
   type NotificationFeed,
 } from "~/lib/notification-feed";
-import { cn, formatRelativeTime } from "~/lib/utils";
+import { cn, formatPrice, formatRelativeTime } from "~/lib/utils";
 
 const NOT_CONNECTED = emptyFeed("loading");
 const UNAVAILABLE = emptyFeed("failed");
@@ -64,10 +65,21 @@ function useNotificationFeed(userId: number) {
   return { feed, state };
 }
 
+const PURCHASE_KINDS = {
+  individual_purchase: "Individual Purchase",
+  team_licence: "Team Licence",
+};
+
 /** What each kind of Notification says. */
 function describe(notification: FeedNotification) {
   const sender = notification.sender?.name ?? "Cadence";
   switch (notification.kind) {
+    case "discussion-question":
+      return {
+        icon: <MessageSquare />,
+        title: `${sender} asked a Discussion Question`,
+        context: `${notification.data.lessonTitle}: “${notification.data.snippet}”`,
+      };
     case "discussion-reply":
       return {
         icon: <MessageSquare />,
@@ -87,6 +99,40 @@ function describe(notification: FeedNotification) {
         icon: <Ticket />,
         title: `${sender} claimed a Seat on your Team Licence`,
         context: `${unclaimedSeats} ${unclaimedSeats === 1 ? "Seat" : "Seats"} left · ${courseTitle}`,
+      };
+    }
+    case "refund-request-received": {
+      const { amount, courseTitle } = notification.data;
+      return {
+        icon: <Receipt />,
+        title: "Your Refund Request is under review",
+        context: `${formatPrice(amount)} for ${courseTitle}`,
+      };
+    }
+    // The line is cut off when it's long, so what matters most comes first.
+    case "refund-request-approved":
+    case "refund-request-declined": {
+      const { courseTitle, purchaseKind, decisionNote } = notification.data;
+      const declined = notification.kind === "refund-request-declined";
+      return {
+        icon: <Receipt />,
+        title: `${sender} ${declined ? "declined" : "approved"} your Refund Request`,
+        context: [
+          declined && "You can ask again",
+          decisionNote && `“${decisionNote}”`,
+          courseTitle,
+          PURCHASE_KINDS[purchaseKind],
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }
+    case "open-refund-request": {
+      const { amount, courseTitle, reason } = notification.data;
+      return {
+        icon: <Receipt />,
+        title: `${sender} raised a ${formatPrice(amount)} Refund Request`,
+        context: `${courseTitle}: “${reason}”`,
       };
     }
   }
