@@ -251,8 +251,7 @@ export const SEAT_REFUNDED =
   "This seat is no longer available. Ask the person who shared it with you.";
 
 export type ClaimResult =
-  | { ok: true; enrollment: Enrollment }
-  | { ok: false; error: string };
+  { ok: true; enrollment: Enrollment } | { ok: false; error: string };
 
 export function getSeatByCode(db: Queryable, code: string) {
   return db.select().from(coupons).where(eq(coupons.code, code)).get();

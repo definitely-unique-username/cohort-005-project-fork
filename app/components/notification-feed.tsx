@@ -1,6 +1,12 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { Bell, GraduationCap, MessageSquare, Settings, Ticket } from "lucide-react";
+import {
+  Bell,
+  GraduationCap,
+  MessageSquare,
+  Settings,
+  Ticket,
+} from "lucide-react";
 import {
   Popover,
   PopoverContent,
