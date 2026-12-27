@@ -7,7 +7,15 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Link } from "react-router";
-import { Bell, Check, MessageSquare, Receipt, Settings } from "lucide-react";
+import {
+  Bell,
+  Check,
+  GraduationCap,
+  MessageSquare,
+  Receipt,
+  Settings,
+  Ticket,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   Popover,
@@ -88,6 +96,21 @@ function describe(notification: FeedNotification) {
         title: `${sender} replied to your Discussion Question`,
         context: `${notification.data.lessonTitle}: “${notification.data.snippet}”`,
       };
+    case "new-enrollment":
+      return {
+        icon: <GraduationCap />,
+        title: `${sender} enrolled on your course`,
+        context: notification.data.courseTitle,
+      };
+    case "seat-claimed": {
+      const { courseTitle, unclaimedSeats } = notification.data;
+      // The count comes first, so a long course title can't cut it off.
+      return {
+        icon: <Ticket />,
+        title: `${sender} claimed a Seat on your Team Licence`,
+        context: `${unclaimedSeats} ${unclaimedSeats === 1 ? "Seat" : "Seats"} left · ${courseTitle}`,
+      };
+    }
     case "refund-request-received": {
       const { amount, courseTitle } = notification.data;
       return {

@@ -32,6 +32,8 @@ const WORKFLOWS: Record<NotificationKind, string> = {
   "refund-request-approved": "refund-request-approved",
   "refund-request-declined": "refund-request-declined",
   "open-refund-request": "open-refund-request",
+  "new-enrollment": "new-enrollment",
+  "seat-claimed": "seat-claimed",
 };
 
 const CATEGORIES: Record<NotificationCategory, string> = {
