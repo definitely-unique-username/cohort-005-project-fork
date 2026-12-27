@@ -22,6 +22,7 @@ import {
   getCommentById,
   getCourseForLesson,
 } from "~/lib/comments.server";
+import { getNotifier } from "~/lib/configured-notifier.server";
 import { parseFormData } from "~/lib/validation";
 import { db } from "~/db";
 import {
@@ -164,7 +165,8 @@ export async function action({ request }: Route.ActionArgs) {
       question.lessonId,
       question.id,
       parsed.data.body,
-      new Date()
+      new Date(),
+      getNotifier()
     );
   } catch (error) {
     if (error instanceof Error) {

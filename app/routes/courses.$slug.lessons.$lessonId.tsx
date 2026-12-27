@@ -16,6 +16,7 @@ import {
   getCourseForLesson,
   updateComment,
 } from "~/lib/comments.server";
+import { getNotifier } from "~/lib/configured-notifier.server";
 import { db } from "~/db";
 import {
   categories,
@@ -805,7 +806,8 @@ export async function action({ params, request }: Route.ActionArgs) {
           lessonId,
           parsed.data.parentId ?? null,
           parsed.data.body,
-          new Date()
+          new Date(),
+          getNotifier()
         );
         return { ok: true };
       }

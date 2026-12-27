@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
-import { comments, courses, lessons, modules } from "~/db/schema";
+import { comments, courses, lessons, modules, users } from "~/db/schema";
+import { commentSnippet } from "~/lib/comment-snippet";
 import { MAX_COMMENT_LENGTH, MIN_COMMENT_LENGTH } from "~/lib/comments";
+import { sendNotification, type Notifier } from "~/lib/notifier.server";
 import type { Db } from "~/lib/refunds.server";
 
 // ─── Comments ───
@@ -32,6 +34,9 @@ export function getCourseForLesson(db: Db, lessonId: number) {
     .where(eq(lessons.id, lessonId))
     .get();
 }
+
+type Comment = typeof comments.$inferSelect;
+type LessonCourse = NonNullable<ReturnType<typeof getCourseForLesson>>;
 
 function assertValidBody(body: string) {
   const trimmed = body.trim();
@@ -66,7 +71,8 @@ export async function createComment(
   lessonId: number,
   parentId: number | null,
   body: string,
-  now: Date
+  now: Date,
+  notifier: Notifier
 ) {
   const trimmed = assertValidBody(body);
 
@@ -75,9 +81,9 @@ export async function createComment(
     throw new Error("Lesson not found");
   }
 
-  if (parentId !== null) getParent(db, parentId, lessonId);
+  const parent = parentId === null ? null : getParent(db, parentId, lessonId);
 
-  return db
+  const comment = db
     .insert(comments)
     .values({
       userId,
@@ -88,6 +94,50 @@ export async function createComment(
     })
     .returning()
     .get();
+
+  if (parent) {
+    await notifyOfReply(db, comment, parent, course, notifier);
+  }
+
+  return comment;
+}
+
+async function notifyOfReply(
+  db: Db,
+  reply: Comment,
+  question: Comment,
+  course: LessonCourse,
+  notifier: Notifier
+) {
+  // A top-level comment by the Instructor isn't a Discussion Question, so an
+  // answer to it isn't a Discussion Reply.
+  if (question.userId === course.instructorId) return;
+  if (question.userId === reply.userId) return;
+
+  const sender = db
+    .select({ id: users.id, name: users.name, avatarUrl: users.avatarUrl })
+    .from(users)
+    .where(eq(users.id, reply.userId))
+    .get();
+  if (!sender) return;
+
+  await sendNotification(notifier, {
+    kind: "discussion-reply",
+    recipientIds: [question.userId],
+    sender,
+    idempotencyKey: `discussion-reply:${reply.id}`,
+    url: commentPath(course.courseSlug, reply),
+    data: {
+      commentId: reply.id,
+      lessonTitle: course.lessonTitle,
+      snippet: commentSnippet(reply.body),
+    },
+  });
+}
+
+/** Where a comment is shown. The anchor is rendered by CommentThread. */
+function commentPath(courseSlug: string, comment: Comment) {
+  return `/courses/${courseSlug}/lessons/${comment.lessonId}#comment-${comment.id}`;
 }
 
 export function updateComment(
