@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useFetcher } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useFetcher, useLocation, useRevalidator } from "react-router";
 import { toast } from "sonner";
 import { MessageSquare, Pencil, Reply, Trash2 } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -210,7 +210,7 @@ function CommentItem({
 
   if (comment.deleted) {
     return (
-      <div className="py-3">
+      <div id={`comment-${comment.id}`} className="scroll-mt-6 py-3">
         <p className="text-sm italic text-muted-foreground">
           This comment was deleted.
         </p>
@@ -225,7 +225,10 @@ function CommentItem({
   }
 
   return (
-    <div className={cn("py-3", isReply && "border-l pl-4")}>
+    <div
+      id={`comment-${comment.id}`}
+      className={cn("scroll-mt-6 py-3", isReply && "border-l pl-4")}
+    >
       <div className="flex items-start gap-3">
         <UserAvatar
           name={comment.author.name}
@@ -338,6 +341,32 @@ function Replies({
   );
 }
 
+/**
+ * Fetches the thread again when the link points at a comment that isn't here.
+ *
+ * ScrollRestoration scrolls to a comment that is on the page. But a link to the
+ * lesson you're already on only changes the hash, which reloads nothing, so a
+ * comment posted since you arrived would be missing.
+ */
+function useLinkedComment(comments: RenderedComment[]) {
+  const { hash, key } = useLocation();
+  const { revalidate } = useRevalidator();
+  const visit = useRef<{ key: string; found: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!/^#comment-\d+$/.test(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+
+    if (visit.current?.key !== key) {
+      visit.current = { key, found: target !== null };
+      if (!target) void revalidate();
+    } else if (target && !visit.current.found) {
+      visit.current.found = true;
+      target.scrollIntoView();
+    }
+  }, [hash, key, comments, revalidate]);
+}
+
 export function CommentThread({
   comments,
   currentUserId,
@@ -352,6 +381,8 @@ export function CommentThread({
   canPost: boolean;
   instructorName: string;
 }) {
+  useLinkedComment(comments);
+
   return (
     <Card className="mb-8">
       <CardContent className="p-6">
