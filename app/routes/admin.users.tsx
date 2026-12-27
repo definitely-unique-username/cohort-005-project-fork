@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/admin.users";
 import { getCurrentUserId } from "~/lib/session";
+import { getNotifier } from "~/lib/configured-notifier.server";
+import { syncUser } from "~/lib/user-sync.server";
 import { parseFormData } from "~/lib/validation";
 import { UserRole, users } from "~/db/schema";
 import { db } from "~/db";
@@ -119,7 +121,8 @@ export async function action({ request }: Route.ActionArgs) {
   if (intent === "update-user") {
     const { userId, name, email } = parsed.data;
     const user = getUserById(userId);
-    updateUser(userId, name, email, user?.bio ?? null);
+    const updated = updateUser(userId, name, email, user?.bio ?? null);
+    if (updated) await syncUser(getNotifier(), updated);
     return { success: true };
   }
 

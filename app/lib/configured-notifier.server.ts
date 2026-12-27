@@ -11,11 +11,12 @@ let configured: Notifier | undefined;
 
 /** The Notifier for this process. Chosen on first use, not on import. */
 export function getNotifier(): Notifier {
-  configured ??= chooseNotifier();
+  configured ??= connectToKnock() ?? loggingNotifier();
   return configured;
 }
 
-function chooseNotifier(): Notifier {
+/** Null, with a warning naming what's missing, when Knock isn't configured. */
+export function connectToKnock(): Notifier | null {
   const env = { ...readDotEnv(), ...process.env };
   const {
     KNOCK_PUBLIC_API_KEY: publicKey,
@@ -37,7 +38,7 @@ function chooseNotifier(): Notifier {
   console.warn(
     `[notifications] Not connected to Knock. Missing: ${missing.join(", ")}`
   );
-  return loggingNotifier();
+  return null;
 }
 
 // Vite doesn't put .env on process.env. Read it here rather than loading it, so

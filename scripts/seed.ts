@@ -6,6 +6,8 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import path from "path";
 import { fileURLToPath } from "url";
 import * as schema from "../app/db/schema";
+import { connectToKnock } from "../app/lib/configured-notifier.server";
+import { syncAllUsers } from "../app/lib/user-sync.server";
 import {
   UserRole,
   CourseStatus,
@@ -2852,6 +2854,14 @@ This course is still in draft while the cluster examples are rewritten against t
   console.log(
     `  Teams: ${countRows(schema.teams)}, coupons: ${countRows(schema.coupons)} (${countRows(schema.coupons, isNotNull(schema.coupons.redeemedByUserId))} redeemed)`
   );
+
+  // Last, so the data is complete even if Knock is slow or down.
+  const notifier = connectToKnock();
+  if (notifier) {
+    console.log("\nSyncing users with Knock...");
+    const { synced, failed } = await syncAllUsers(db, notifier);
+    console.log(`  Synced ${synced} users, ${failed} failed.`);
+  }
 }
 
 seed().catch(console.error);

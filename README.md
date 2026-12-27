@@ -98,6 +98,7 @@ You don't need these yet, but you'll be asked for them along the way. Both have 
 | `npm run db:seed`            | Reseed the database (drops and recreates it)             |
 | `npm run setup-knock`        | Set up Knock for Notifications, with prompts             |
 | `npm run knock -- check`     | Check Knock without prompts (see `scripts/knock/cli.ts`) |
+| `npm run sync-users`         | Sync every existing user to Knock. Safe to run again     |
 | `npm run reset <slug>`       | Reset your repo to a lesson checkpoint                   |
 | `npm run cherry-pick <slug>` | Cherry-pick a lesson's solution                          |
 | `npm run pull`               | Merge the course repo's latest `main` in                 |
