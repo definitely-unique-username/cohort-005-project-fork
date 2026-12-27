@@ -4,7 +4,11 @@ import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/settings";
 import { getCurrentUserId } from "~/lib/session";
+import { getNotifier } from "~/lib/configured-notifier.server";
+import { loadPreferenceSwitches } from "~/lib/notification-preferences.server";
+import { syncUser } from "~/lib/user-sync.server";
 import { parseFormData } from "~/lib/validation";
+import { NotificationPreferencesCard } from "~/components/notification-preferences-card";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -50,6 +54,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
 
   const refundRequests = listRefundRequestsForBuyer(db, currentUserId);
+  const preferenceSwitches = await loadPreferenceSwitches(
+    db,
+    currentUserId,
+    getNotifier()
+  );
 
   return {
     user: {
@@ -60,6 +69,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       role: currentUser.role,
     },
     refundRequests,
+    preferenceSwitches,
   };
 }
 
@@ -88,17 +98,20 @@ export async function action({ request }: Route.ActionArgs) {
 
   const { name, bio } = parsed.data;
 
-  db
+  const updated = db
     .update(users)
     .set({ name, email: currentUser.email, bio: bio || null })
     .where(eq(users.id, currentUser.id))
     .returning()
     .get();
+  if (updated.name !== currentUser.name) {
+    await syncUser(getNotifier(), updated);
+  }
   return { success: true };
 }
 
 export default function Settings({ loaderData }: Route.ComponentProps) {
-  const { user, refundRequests } = loaderData;
+  const { user, refundRequests, preferenceSwitches } = loaderData;
   const openCount = refundRequests.filter(
     (refundRequest) => refundRequest.status === RefundStatus.Open
   ).length;
@@ -187,6 +200,12 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
           </fetcher.Form>
         </CardContent>
       </Card>
+
+      {/* Keyed by person: the DevUI switcher leaves this page mounted. */}
+      <NotificationPreferencesCard
+        key={user.id}
+        switches={preferenceSwitches}
+      />
 
       {refundRequests.length > 0 && (
         <Card className="mt-8 max-w-md">
