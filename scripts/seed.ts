@@ -72,6 +72,8 @@ async function seed() {
 
   // Drop and recreate tables for a clean seed
   sqlite.exec(`
+    DROP TABLE IF EXISTS bookmarks;
+    DROP TABLE IF EXISTS notes;
     DROP TABLE IF EXISTS comments;
     DROP TABLE IF EXISTS course_ratings;
     DROP TABLE IF EXISTS video_watch_events;
@@ -2001,6 +2003,73 @@ This course is still in draft while the cluster examples are rewritten against t
     `Created ${countRows(schema.comments)} lesson comments across ${countRows(schema.comments, isNull(schema.comments.parentId))} threads.`
   );
 
+  // ─── Bookmarks and Notes ───
+  // Enough for /saved to show both lists with more than one row, across two
+  // courses. Emma has both kinds, Olivia one of each, and James only a
+  // Bookmark. Only enrolled students have any, and only on lessons they have
+  // opened.
+
+  db.insert(schema.bookmarks)
+    .values([
+      {
+        userId: students[0].id,
+        lessonId: course1LessonIds[7],
+        createdAt: daysAgo(20),
+      },
+      {
+        userId: students[0].id,
+        lessonId: course2LessonIds[4],
+        createdAt: daysAgo(6),
+      },
+      {
+        userId: students[0].id,
+        lessonId: course1LessonIds[16],
+        createdAt: daysAgo(2),
+      },
+      {
+        userId: students[1].id,
+        lessonId: course1LessonIds[10],
+        createdAt: daysAgo(12),
+      },
+      {
+        userId: students[2].id,
+        lessonId: course2LessonIds[2],
+        createdAt: daysAgo(9),
+      },
+    ])
+    .run();
+
+  db.insert(schema.notes)
+    .values([
+      // Written early and edited recently, so it sorts above a newer Note.
+      {
+        userId: students[0].id,
+        lessonId: course1LessonIds[2],
+        body: "Use npx tsc, not a global install.\n\n# TODO: set up a watch script for the side project",
+        createdAt: daysAgo(30),
+        updatedAt: daysAgo(1),
+      },
+      {
+        userId: students[0].id,
+        lessonId: course2LessonIds[4],
+        body: "Rewatch this one before starting the API at work.",
+        createdAt: daysAgo(5),
+        updatedAt: daysAgo(5),
+      },
+      {
+        userId: students[2].id,
+        lessonId: course2LessonIds[2],
+        body: "400 = the request is malformed\n422 = it parses, but the values are wrong",
+        createdAt: daysAgo(9),
+        updatedAt: daysAgo(9),
+      },
+    ])
+    .run();
+
+  console.log(
+    `Created ${countRows(schema.bookmarks)} bookmarks and ${countRows(schema.notes)} notes.`
+  );
+
   // ─── Lesson Progress ───
 
   // Helper to mark lessons as complete
@@ -2847,6 +2916,9 @@ This course is still in draft while the cluster examples are rewritten against t
   console.log(`  Enrollments: ${countRows(schema.enrollments)}`);
   console.log(`  Course ratings: ${countRows(schema.courseRatings)}`);
   console.log(`  Lesson comments: ${countRows(schema.comments)}`);
+  console.log(
+    `  Bookmarks: ${countRows(schema.bookmarks)}, notes: ${countRows(schema.notes)}`
+  );
   console.log(
     `  Lesson progress: ${countRows(schema.lessonProgress)} (${countRows(schema.lessonProgress, eq(schema.lessonProgress.status, LessonProgressStatus.Completed))} completed)`
   );
