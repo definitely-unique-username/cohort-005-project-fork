@@ -175,7 +175,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   }
 
   return (
-    <div className="min-h-screen bg-background [--primary-foreground:oklch(0.985_0_0)] [--primary:oklch(0.52_0.15_45)] dark:[--primary-foreground:oklch(0.205_0_0)] dark:[--primary:oklch(0.75_0.183_55.9)]">
+    <div className="min-h-screen bg-background [--primary:oklch(0.52_0.15_45)] dark:[--primary:oklch(0.75_0.183_55.9)]">
       <header className="border-b border-border">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
           <Link to="/" className="text-xl font-bold tracking-tight">
@@ -222,7 +222,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
 
       <section className="mx-auto grid max-w-6xl items-center gap-16 px-6 py-16 sm:py-24 lg:grid-cols-[3fr_2fr]">
         <div>
-          <h1 className="font-['Space_Grotesk',sans-serif] text-5xl font-bold tracking-tight sm:text-6xl">
+          <h1 className="font-display text-5xl font-bold tracking-tight sm:text-6xl">
             Learn to code,
             <br />
             <span className="text-primary">at your own pace</span>
@@ -245,7 +245,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         <section className="mx-auto max-w-6xl px-6 py-20">
           <div className="mb-10 flex items-end justify-between">
             <div>
-              <h2 className="font-['Space_Grotesk',sans-serif] text-3xl font-bold tracking-tight">
+              <h2 className="font-display text-3xl font-bold tracking-tight">
                 Featured Courses
               </h2>
               <p className="mt-2 text-muted-foreground">
