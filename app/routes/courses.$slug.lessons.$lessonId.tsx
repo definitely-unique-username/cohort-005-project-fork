@@ -150,7 +150,6 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     currentUserId && take.allowed
       ? lessonPage.openLesson(currentUserId, lessonId)
       : {
-          lessonStatus: null,
           lessonProgressMap: {},
           lastWatchPosition: 0,
           watchProgress: 0,
@@ -465,7 +464,9 @@ function FullLesson({
         <LessonCompletion
           lessonId={lesson.id}
           courseSlug={course.slug}
-          completed={data.lessonStatus === LessonProgressStatus.Completed}
+          completed={
+            data.lessonProgressMap[lesson.id] === LessonProgressStatus.Completed
+          }
           nextLesson={data.nextLesson}
         />
       )}

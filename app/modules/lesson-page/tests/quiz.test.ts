@@ -86,7 +86,7 @@ describe("getting a quiz", () => {
     expect(found?.questions[0]).toEqual({
       id: quiz.questions[0].id,
       questionText: "Question 1",
-      questionType: "multiple_choice",
+      questionType: QuestionType.MultipleChoice,
       position: 1,
       options: [
         { id: quiz.questions[0].wrong, optionText: "Pick" },

@@ -14,7 +14,7 @@ type CurriculumProps = {
   course: { title: string; slug: string };
   curriculum: CurriculumModule[];
   currentLessonId: number;
-  lessonProgressMap: Record<number, string>;
+  lessonProgressMap: Record<number, LessonProgressStatus>;
   enrolled: boolean;
 };
 
@@ -120,7 +120,7 @@ function ModuleSection({
   );
 }
 
-function StatusIcon({ status }: { status: string | undefined }) {
+function StatusIcon({ status }: { status: LessonProgressStatus | undefined }) {
   if (status === LessonProgressStatus.Completed) {
     return <CheckCircle2 className="size-3.5 shrink-0 text-green-500" />;
   }

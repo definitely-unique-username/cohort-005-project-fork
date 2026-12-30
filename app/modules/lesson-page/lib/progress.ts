@@ -70,7 +70,6 @@ export function openLesson(db: Db, key: StudentLesson) {
     : { lastWatchPosition: 0, watchProgress: 0 };
 
   return {
-    lessonStatus: lessonProgressMap[key.lessonId] ?? null,
     lessonProgressMap,
     ...watching,
   };

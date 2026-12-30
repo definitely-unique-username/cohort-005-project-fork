@@ -33,14 +33,18 @@ function watch(values: {
     .run();
 }
 
+function openedStatus(studentId: number, lessonId: number) {
+  return setup.page.openLesson(studentId, lessonId).lessonProgressMap[lessonId];
+}
+
 describe("opening a lesson", () => {
   it("marks it in progress, once", () => {
     const { page, user, lessons, db } = setup;
 
     page.openLesson(user.id, lessons.first.id);
 
-    expect(page.openLesson(user.id, lessons.first.id).lessonStatus).toBe(
-      "in_progress"
+    expect(openedStatus(user.id, lessons.first.id)).toBe(
+      LessonProgressStatus.InProgress
     );
     expect(db.select().from(lessonProgress).all()).toHaveLength(1);
   });
@@ -52,8 +56,8 @@ describe("opening a lesson", () => {
       .set({ status: LessonProgressStatus.NotStarted })
       .run();
 
-    expect(page.openLesson(user.id, lessons.first.id).lessonStatus).toBe(
-      "in_progress"
+    expect(openedStatus(user.id, lessons.first.id)).toBe(
+      LessonProgressStatus.InProgress
     );
   });
 
@@ -61,8 +65,8 @@ describe("opening a lesson", () => {
     const { page, user, lessons } = setup;
     page.markComplete(user.id, lessons.first.id, NOW);
 
-    expect(page.openLesson(user.id, lessons.first.id).lessonStatus).toBe(
-      "completed"
+    expect(openedStatus(user.id, lessons.first.id)).toBe(
+      LessonProgressStatus.Completed
     );
   });
 
@@ -76,8 +80,8 @@ describe("opening a lesson", () => {
     expect(
       page.openLesson(user.id, lessons.second.id).lessonProgressMap
     ).toEqual({
-      [lessons.first.id]: "completed",
-      [lessons.second.id]: "in_progress",
+      [lessons.first.id]: LessonProgressStatus.Completed,
+      [lessons.second.id]: LessonProgressStatus.InProgress,
     });
   });
 
@@ -161,7 +165,7 @@ describe("completing a lesson", () => {
     ).toMatchObject([
       {
         lessonId: lessons.first.id,
-        status: "completed",
+        status: LessonProgressStatus.Completed,
         completedAt: NOW.toISOString(),
       },
     ]);
@@ -176,11 +180,11 @@ describe("completing a lesson", () => {
 
     page.markComplete(user.id, lessons.first.id, NOW);
 
-    expect(page.openLesson(user.id, lessons.last.id).lessonStatus).toBe(
-      "in_progress"
+    expect(openedStatus(user.id, lessons.last.id)).toBe(
+      LessonProgressStatus.InProgress
     );
-    expect(page.openLesson(other.id, lessons.first.id).lessonStatus).toBe(
-      "in_progress"
+    expect(openedStatus(other.id, lessons.first.id)).toBe(
+      LessonProgressStatus.InProgress
     );
   });
 });
