@@ -64,6 +64,20 @@ const deleteCommentSchema = z.object({
   commentId: z.coerce.number().int(),
 });
 
+const idSchema = z.coerce.number().int().positive();
+
+/** Each answer is a field named for its question, holding the option's id. */
+const QUESTION_FIELD = "question-";
+
+const submitQuizSchema = z.object({
+  quizId: idSchema,
+  selectedAnswers: z
+    .array(z.tuple([idSchema, idSchema]))
+    .transform(
+      (answers): Record<number, number> => Object.fromEntries(answers)
+    ),
+});
+
 /**
  * The course named by this route's slug, through this lesson. A lesson in
  * another course, or a malformed lesson id, counts as not found.
@@ -304,28 +318,21 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   if (intent === "submit-quiz") {
-    const quizId = Number(formData.get("quizId"));
-    if (isNaN(quizId)) {
-      throw data("Invalid quiz ID", { status: 400 });
-    }
-    // Collect answers: form fields named "question-{questionId}" with value = optionId
-    const selectedAnswers: Record<number, number> = {};
-    for (const [key, value] of formData.entries()) {
-      if (key.startsWith("question-")) {
-        const questionId = Number(key.replace("question-", ""));
-        const optionId = Number(value);
-        if (!isNaN(questionId) && !isNaN(optionId)) {
-          selectedAnswers[questionId] = optionId;
-        }
-      }
+    const parsed = submitQuizSchema.safeParse({
+      quizId: formData.get("quizId"),
+      selectedAnswers: [...formData]
+        .filter(([name]) => name.startsWith(QUESTION_FIELD))
+        .map(([name, value]) => [name.slice(QUESTION_FIELD.length), value]),
+    });
+    if (!parsed.success) {
+      throw data("Invalid quiz submission", { status: 400 });
     }
 
     // Null for a quiz on another lesson, reached by posting its id here.
     const result = lessonPage.submitQuiz({
       studentId: currentUserId,
       lessonId,
-      quizId,
-      selectedAnswers,
+      ...parsed.data,
     });
     if (!result) {
       throw data("Quiz not found", { status: 404 });
