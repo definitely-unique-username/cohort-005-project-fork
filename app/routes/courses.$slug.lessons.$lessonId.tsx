@@ -460,9 +460,9 @@ function FullLesson({
         />
       )}
 
-      {/* Keyed so a draft never follows the Student to another lesson. */}
+      {/* Keyed so a Note never follows to another lesson or another user. */}
       <LessonTabs
-        key={lesson.id}
+        key={`${currentUserId}-${lesson.id}`}
         note={data.note}
         comments={data.comments}
         currentUserId={currentUserId}
