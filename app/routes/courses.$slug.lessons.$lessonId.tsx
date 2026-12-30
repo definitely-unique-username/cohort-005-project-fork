@@ -329,11 +329,14 @@ export async function action({ params, request }: Route.ActionArgs) {
     }
 
     // Null for a quiz on another lesson, reached by posting its id here.
-    const result = lessonPage.submitQuiz({
-      studentId: currentUserId,
-      lessonId,
-      ...parsed.data,
-    });
+    const result = lessonPage.submitQuiz(
+      {
+        studentId: currentUserId,
+        lessonId,
+        ...parsed.data,
+      },
+      new Date()
+    );
     if (!result) {
       throw data("Quiz not found", { status: 404 });
     }

@@ -9,6 +9,8 @@ import {
 } from "~/db/schema";
 import { addUser, setUpLessonPage, type Setup } from "./fixtures";
 
+const NOW = new Date("2026-10-06T12:00:00.000Z");
+
 let setup: Setup;
 let quiz: ReturnType<typeof addQuiz>;
 
@@ -53,17 +55,20 @@ function addQuiz(lessonId: number, questionCount: number) {
 
 /** Answers the first `correct` questions right and the rest wrong. */
 function submit(correct: number, studentId = setup.user.id) {
-  return setup.page.submitQuiz({
-    studentId,
-    lessonId: setup.lessons.first.id,
-    quizId: quiz.id,
-    selectedAnswers: Object.fromEntries(
-      quiz.questions.map((q, index) => [
-        q.id,
-        index < correct ? q.right : q.wrong,
-      ])
-    ),
-  });
+  return setup.page.submitQuiz(
+    {
+      studentId,
+      lessonId: setup.lessons.first.id,
+      quizId: quiz.id,
+      selectedAnswers: Object.fromEntries(
+        quiz.questions.map((q, index) => [
+          q.id,
+          index < correct ? q.right : q.wrong,
+        ])
+      ),
+    },
+    NOW
+  );
 }
 
 describe("getting a quiz", () => {
@@ -124,6 +129,7 @@ describe("submitting a quiz", () => {
         quizId: quiz.id,
         score: 0.8,
         passed: true,
+        attemptedAt: NOW.toISOString(),
       },
     ]);
     expect(db.select().from(quizAnswers).all()).toHaveLength(10);
@@ -132,12 +138,15 @@ describe("submitting a quiz", () => {
   it("shows the right option for a wrong answer, but not a blank one", () => {
     const [wrongly, blank] = quiz.questions;
 
-    const result = setup.page.submitQuiz({
-      studentId: setup.user.id,
-      lessonId: setup.lessons.first.id,
-      quizId: quiz.id,
-      selectedAnswers: { [wrongly.id]: wrongly.wrong },
-    });
+    const result = setup.page.submitQuiz(
+      {
+        studentId: setup.user.id,
+        lessonId: setup.lessons.first.id,
+        quizId: quiz.id,
+        selectedAnswers: { [wrongly.id]: wrongly.wrong },
+      },
+      NOW
+    );
 
     expect(result?.questionResults.slice(0, 2)).toEqual([
       {
@@ -160,12 +169,15 @@ describe("submitting a quiz", () => {
     const empty = addQuiz(setup.lessons.second.id, 0);
 
     expect(
-      setup.page.submitQuiz({
-        studentId: setup.user.id,
-        lessonId: setup.lessons.second.id,
-        quizId: empty.id,
-        selectedAnswers: {},
-      })
+      setup.page.submitQuiz(
+        {
+          studentId: setup.user.id,
+          lessonId: setup.lessons.second.id,
+          quizId: empty.id,
+          selectedAnswers: {},
+        },
+        NOW
+      )
     ).toMatchObject({ score: 0, passed: false, totalQuestions: 0 });
   });
 
@@ -173,12 +185,15 @@ describe("submitting a quiz", () => {
     const [question] = quiz.questions;
 
     expect(() =>
-      setup.page.submitQuiz({
-        studentId: setup.user.id,
-        lessonId: setup.lessons.first.id,
-        quizId: quiz.id,
-        selectedAnswers: { [question.id]: 99_999 },
-      })
+      setup.page.submitQuiz(
+        {
+          studentId: setup.user.id,
+          lessonId: setup.lessons.first.id,
+          quizId: quiz.id,
+          selectedAnswers: { [question.id]: 99_999 },
+        },
+        NOW
+      )
     ).toThrow();
     expect(setup.db.select().from(quizAttempts).all()).toEqual([]);
   });
@@ -187,12 +202,15 @@ describe("submitting a quiz", () => {
     const elsewhere = addQuiz(setup.lessons.second.id, 1);
 
     expect(
-      setup.page.submitQuiz({
-        studentId: setup.user.id,
-        lessonId: setup.lessons.first.id,
-        quizId: elsewhere.id,
-        selectedAnswers: {},
-      })
+      setup.page.submitQuiz(
+        {
+          studentId: setup.user.id,
+          lessonId: setup.lessons.first.id,
+          quizId: elsewhere.id,
+          selectedAnswers: {},
+        },
+        NOW
+      )
     ).toBeNull();
     expect(setup.db.select().from(quizAttempts).all()).toEqual([]);
   });

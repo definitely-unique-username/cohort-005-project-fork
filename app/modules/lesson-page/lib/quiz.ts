@@ -120,7 +120,7 @@ function scoreQuestion(
   };
 }
 
-export function submitQuiz(db: Db, submission: QuizSubmission) {
+export function submitQuiz(db: Db, submission: QuizSubmission, now: Date) {
   const { studentId, lessonId, quizId, selectedAnswers } = submission;
   const quiz = db
     .select({ id: quizzes.id })
@@ -139,7 +139,13 @@ export function submitQuiz(db: Db, submission: QuizSubmission) {
 
   const attemptId = recordAttempt(
     db,
-    { userId: studentId, quizId, score, passed },
+    {
+      userId: studentId,
+      quizId,
+      score,
+      passed,
+      attemptedAt: now.toISOString(),
+    },
     questionResults
   );
   return {

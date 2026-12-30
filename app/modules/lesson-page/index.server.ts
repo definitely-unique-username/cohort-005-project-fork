@@ -57,8 +57,8 @@ export function createLessonPage(database: Db) {
     },
 
     /** Scores and records an attempt. Null when the quiz isn't on the lesson. */
-    submitQuiz(submission: QuizSubmission) {
-      return submitQuiz(database, submission);
+    submitQuiz(submission: QuizSubmission, now: Date) {
+      return submitQuiz(database, submission, now);
     },
   };
 }
