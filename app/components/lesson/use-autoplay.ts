@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 const AUTOPLAY_KEY = "cadence-autoplay";
 
+// Storage throws when the browser blocks it. Autoplay then lasts for the page.
 export function useAutoplay() {
   const [enabled, setEnabled] = useState(false);
 
@@ -9,21 +10,19 @@ export function useAutoplay() {
     try {
       setEnabled(localStorage.getItem(AUTOPLAY_KEY) === "true");
     } catch {
-      /* silently fail */
+      setEnabled(false);
     }
   }, []);
 
   const toggle = useCallback(() => {
-    setEnabled((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(AUTOPLAY_KEY, String(next));
-      } catch {
-        /* silently fail */
-      }
-      return next;
-    });
-  }, []);
+    const next = !enabled;
+    setEnabled(next);
+    try {
+      localStorage.setItem(AUTOPLAY_KEY, String(next));
+    } catch {
+      return;
+    }
+  }, [enabled]);
 
   return [enabled, toggle] as const;
 }
