@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 
 const AUTOPLAY_KEY = "cadence-autoplay";
 
-// Storage throws when the browser blocks it. Autoplay then lasts for the page.
 export function useAutoplay() {
   const [enabled, setEnabled] = useState(false);
 
@@ -10,7 +9,7 @@ export function useAutoplay() {
     try {
       setEnabled(localStorage.getItem(AUTOPLAY_KEY) === "true");
     } catch {
-      setEnabled(false);
+      // The browser can block storage; autoplay then stays off.
     }
   }, []);
 
@@ -20,7 +19,7 @@ export function useAutoplay() {
     try {
       localStorage.setItem(AUTOPLAY_KEY, String(next));
     } catch {
-      return;
+      // The browser can block storage; the choice then lasts for this page.
     }
   }, [enabled]);
 
