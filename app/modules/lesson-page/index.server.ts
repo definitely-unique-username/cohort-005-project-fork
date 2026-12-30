@@ -10,6 +10,9 @@ import {
   type QuizSubmission,
 } from "./lib/quiz";
 
+export type Quiz = NonNullable<ReturnType<typeof getQuiz>>;
+export type QuizResult = NonNullable<ReturnType<typeof submitQuiz>>;
+
 /**
  * What the lesson page shows and records, bound to a database. The app uses
  * `lessonPage`; tests build their own against a test database.

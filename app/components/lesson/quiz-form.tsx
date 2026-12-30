@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { useFetcher } from "react-router";
 import { HelpCircle } from "lucide-react";
-import type { Quiz, QuizQuestion } from "~/components/lesson/quiz-types";
+import type { Quiz } from "~/modules/lesson-page/index.server";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 
@@ -69,7 +69,7 @@ function QuestionField({
   onSelect,
 }: {
   number: number;
-  question: QuizQuestion;
+  question: Quiz["questions"][number];
   selectedOptionId: number | undefined;
   onSelect: (optionId: number) => void;
 }) {

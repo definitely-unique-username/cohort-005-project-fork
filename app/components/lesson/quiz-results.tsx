@@ -5,12 +5,7 @@ import {
   Trophy,
   XCircle,
 } from "lucide-react";
-import type {
-  QuestionResult,
-  Quiz,
-  QuizQuestion,
-  QuizResult,
-} from "~/components/lesson/quiz-types";
+import type { Quiz, QuizResult } from "~/modules/lesson-page/index.server";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { cn } from "~/lib/utils";
@@ -103,8 +98,8 @@ function QuestionOutcome({
   result,
 }: {
   number: number;
-  question: QuizQuestion;
-  result: QuestionResult | undefined;
+  question: Quiz["questions"][number];
+  result: QuizResult["questionResults"][number] | undefined;
 }) {
   return (
     <div className="rounded-lg border p-4">

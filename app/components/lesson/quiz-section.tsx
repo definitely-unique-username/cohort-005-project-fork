@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { RotateCcw, Trophy } from "lucide-react";
 import { QuizForm } from "~/components/lesson/quiz-form";
 import { QuizResults } from "~/components/lesson/quiz-results";
-import type { Quiz, QuizResult } from "~/components/lesson/quiz-types";
+import type { Quiz, QuizResult } from "~/modules/lesson-page/index.server";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 
